@@ -11,7 +11,7 @@
 .\aster-desktop.cmd --profile lckfb-s3 --app 路径/应用.ast --resources 路径/resources
 ```
 
-桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）和自定义尺寸。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端和经典蓝牙链路需在实机验证；更改模拟分辨率只会改变布局。
+桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）和自定义尺寸。独立 WASM 主机另提供 `generic` 与 `fakepod-s31` 设备 Profile：`--profile fakepod-s31` 会选择 460×460，并向 APP 报告 S31/RISC-V 身份及已知板级容量。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端、经典蓝牙链路及真实硬件行为仍需实机验证；自定义分辨率只改变画布布局，不会自动切换设备身份或硬件能力。
 
 ## 单独运行 APP
 
@@ -19,10 +19,9 @@
 
 ```sh
 npm ci
-node src/cli.js app.ast --resolution 480x480 --headless --frames 120 --screenshot result.png
+node src/cli.js app.ast --profile fakepod-s31 --headless --frames 120 --screenshot result.png
 ```
-
-`--state` 指定持久化存储；`--wifi` 提供虚拟 Wi-Fi 状态，`--network` 允许使用主机网络。[输入回放与诊断](docs/replay.md)
+`--profile generic` 为默认配置；`--profile fakepod-s31` 使用 FakePod S31 的 460×460 显示配置。`--width`、`--height` 或 `--resolution` 可覆盖画布尺寸，但不会更改 profile 的板型身份。S31 profile 当前只描述已确认的设备身份、显示参数和 N16R8 容量；未确认的 CPU 频率、核心数和内部 SRAM 保持为 0。8 MiB PSRAM 仅作为容量元数据，模拟器不开放 PSRAM feature，也不模拟真实 PSRAM 分配。S31 的 460×460 GFX frame staging 上限仍暂时沿用非 P4 的 153600 pixels，完整帧事务需待后续内存预算阶段完成。\n\n`--state` 指定持久化存储；`--wifi` 提供虚拟 Wi-Fi 状态，`--network` 允许使用主机网络。[输入回放与诊断](docs/replay.md)
 
 ## 检查
 
