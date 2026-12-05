@@ -13,7 +13,7 @@
 
 桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）和自定义尺寸。独立 WASM 主机另提供 `generic` 与 `fakepod-s31` 设备 Profile：`--profile fakepod-s31` 会选择 460×460，并向 APP 报告 S31/RISC-V 身份及已知板级容量。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端、经典蓝牙链路及真实硬件行为仍需实机验证；自定义分辨率只改变画布布局，不会自动切换设备身份或硬件能力。
 
-## 单独运行 APP
+S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Profile 说明](docs/FAKEPOD-S31-DEVICE-PROFILE.zh-CN.md)。\n\n## 单独运行 APP
 
 命令行主机需要 Node.js 22 及依赖。以下示例只执行包中的 WASM，并把第 120 帧写入 PNG，适合自动化验证：
 
