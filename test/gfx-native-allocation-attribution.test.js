@@ -12,7 +12,10 @@ const scenarios = [
   'canvas-draw-image-encode',
   'frame-cancel-no-copy',
   'frame-cancel-copy',
-  'frame-commit-copy-present'
+  'frame-cancel-no-copy-sync565',
+  'frame-cancel-copy-sync565',
+  'frame-commit-copy-present',
+  'frame-commit-copy-present-sync565'
 ];
 
 function runScenario(name) {
