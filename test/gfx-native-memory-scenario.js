@@ -76,7 +76,7 @@ if (scenario === 'canvas-create-destroy') {
 } else if (scenario === 'frame-commit') {
   const f = makeHost();
   report = sampleSeries(() => f.commit(), 50, 5);
-  report.metrics = { ...f.host.metrics };
+  metrics = { ...f.host.metrics };
   f.host.stop();
 } else if (scenario === 'host-stop-recreate') {
   report = sampleSeries(() => {
