@@ -75,6 +75,7 @@ Host 增加统一的可选 canvasFactory(width, height, owner) 注入点。默�
 - screen
 - surface
 - gfx-frame
+- surface-flush-temp
 - image-decode-source
 - image-decode-result
 
@@ -112,26 +113,31 @@ npm test
 
 GitHub Actions 在 Node.js 22 / @napi-rs/canvas 0.1.100 下通过所有审计断言：
 
-- 跟踪 Canvas：15 个；对应 Context wrapper：15 个。
-- FinalizationRegistry：15 个 Canvas callback、15 个 Context callback 均已观察到。
+- 跟踪 Canvas：19 个；对应 Context wrapper：19 个。
+- FinalizationRegistry：19 个 Canvas callback、19 个 Context callback 均已观察到。
+- 独立 Canvas/Context 对象环可以被 GC 回收。
+- Camera decode：中间 Canvas 可回收；结果 Canvas 由 Host.camera 持有。
+- Surface flush：临时 staging Canvas/Context 可回收。
 - Cancel：Draft Canvas/Context 均不可达；Surface 和 Screen 仍可达。
 - Commit：旧 Surface Canvas/Context 均不可达；提交后的 Draft Canvas 仍由 Surface 持有。
-- Surface destroy：活动 Draft 与已提交 Canvas 均不可达。
-- Surface flush：临时 Canvas/Context 均不可达。
-- Bitmap load/free：中间解码 Canvas 可回收；结果 Canvas 在 handle 存活时保留，free 后可回收。
+- Surface destroy：活动 Draft 和已提交 Canvas 均可回收。
+- Bitmap load/free：解码中间 Canvas 可回收；结果 Canvas 在 handle 存活时保留，free 后可回收。
 - Image probe/render：源 Canvas 与结果 Canvas 均可回收。
-- Host.stop：活动 Draft 与 handles 中的 Surface 可回收；Screen 仍由 Host.screen 持有。测试随后显式清空该字段，Screen/Context 即可回收。
+- Host.stop：活动 Draft、Surface 和 Bitmap handles 均可回收；Camera 和 Screen 仍分别由 Host.camera / Host.screen 持有。显式清空这两个字段后，二者均可回收。
 
 本次单进程审计的内存快照：
 
 | 指标 | 创建前 | 所有审计对象回收后 | Skia cache purge 后 |
 |---|---:|---:|---:|
-| RSS | 80.2 MiB | 87.6 MiB | 87.6 MiB |
-| HeapUsed | 6.57 MiB | 6.20 MiB | 6.20 MiB |
-| External | 2.04 MiB | 2.69 MiB | 2.69 MiB |
+| RSS | 80.8 MiB | 88.0 MiB | 88.0 MiB |
+| HeapUsed | 6.55 MiB | 6.22 MiB | 6.22 MiB |
+| External | 2.04 MiB | 2.70 MiB | 2.70 MiB |
 | ArrayBuffers | 18.5 KiB | 18.4 KiB | 18.4 KiB |
 
-External 增量约 0.65 MiB，与测试创建的 10 页 WebAssembly.Memory（640 KiB）量级相符；不能将其直接归因于 Canvas。所有 Canvas/Context wrapper 均收到 FinalizationRegistry callback，但 RSS 在 clearAllCache() 后没有下降。这说明本次没有发现仍被 Host/Frame/Surface/Bitmap 强引用的 Canvas wrapper；RSS 保留问题需要继续从 mimalloc/Skia/native allocator 侧验证。本次小规模审计不能单独解释此前 200 次压力测试中的大幅 RSS 增长。
+External 增量约 0.66 MiB，与测试创建的 10 页 WebAssembly.Memory（640 KiB）量级相符；不能将其直接归因于 Canvas。所有 19 个 Canvas wrapper 与 19 个 Context wrapper 均收到 FinalizationRegistry callback，但 RSS 在 clearAllCache() 后没有下降。
+
+**本阶段结论：没有发现被 Host / Frame / Surface / Bitmap / Image API 强引用而无法回收的 Canvas wrapper。** 上游 custom finalizer 与 Rust Surface::drop() 路径应在 wrapper 终结后运行，但测试并未直接观测 Rust Drop。单次小规模审计中仍有约 7.3 MiB RSS 保留；Skia cache purge 未改变该值。此前 200 次压力测试中的大幅 RSS 增长仍未解释，下一阶段需要将 Native allocator（项目依赖使用 mimalloc）、Skia Surface 实际释放与进程 RSS 保留分开验证。
+
 
 ## 本阶段边界
 
