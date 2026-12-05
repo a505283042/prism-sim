@@ -222,6 +222,60 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 5. flags=1 + RGB565 syncIn 是已确认的例外路径：跳过 drawImage flush 后，PageRecorder layers 会线性增加。是否在产品实际 APP / Surface 配置中使用该组合，需要后续确认。
 6. RSS 在 wrapper 全部 finalization 后仍高于 warm-up 基线；目前更像 GLIBC / Skia 分配释放后的 resident-page retention 或缓存，但尚未证明是哪一层。下一阶段需要 malloc_info / malloc_trim 与 PixelRef / RecordingSurface 的更窄实验。
 
+## 0c.3.5.4.2 — Native backing-store release / GLIBC arena verification
+
+### 方法
+
+新增 \`test/native-glibc-probe.c\`，在测试运行时编译为轻量 N-API addon。它直接在同一个 Node 进程中调用 GLIBC：
+
+- \`mallinfo2()\`：记录 \`arena\`、\`uordblks\`（当前分配中的字节）、\`fordblks\`（GLIBC arena 中空闲字节）和 \`keepcost\`；
+- \`malloc_trim(0)\`：尝试将可归还的空闲页释放给操作系统；
+- 同时读取 \`/proc/self/status\` 中的 VmRSS / RssAnon。
+
+此方案不使用 LD_PRELOAD、不替换 malloc/calloc/free，也不改动 Canvas/Skia 的分配器。测试场景在所有 Canvas / Context wrapper Finalization、GC 和 Skia cache purge 后，先读取 GLIBC heap，再调用 malloc_trim，并再次读取。
+
+命令：
+
+    npm run test:gfx-release
+
+### Run #102 实测数据
+
+GitHub Actions Run #102：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通过；所有四个场景 Canvas / Context WeakRef 均为 0。
+
+| 场景 | GLIBC uordblks before | after GC | after GC 的 fordblks | malloc_trim 释放 RSS |
+|---|---:|---:|---:|---:|
+| canvas-create-destroy | 2.846 MB | 2.851 MB | 10.363 MB | 8.47 MiB |
+| canvas-put-image-data-persistent | 2.848 MB | 2.842 MB | 27.346 MB | 24.60 MiB |
+| canvas-put-image-data-flush | 2.851 MB | 2.842 MB | 4.575 MB | 2.89 MiB |
+| frame-cancel-no-copy-sync565 | 2.845 MB | 2.844 MB | 32.816 MB | 28.74 MiB |
+
+四种场景的 \`malloc_trim(0)\` 返回值均为 1。
+
+### 关键观察
+
+1. 所有 Canvas / Context wrapper 已 finalization 后，GLIBC \`uordblks\` 与创建场景前相比仅变化约 -8.7 KB 至 +4.7 KB；没有留下与 460×460 RGBA backing store 或连续 PageRecorder snapshots 同量级的 GLIBC live allocation。
+2. 与此同时，\`fordblks\` 大幅增加，说明这些分配已经回到 GLIBC allocator 的可复用空闲空间，但 arena 仍持有这些页。
+3. \`clearAllCache()\` 对四个场景的 RSS 几乎没有影响（变化 0–12 KiB）；随后 \`malloc_trim(0)\` 将 RSS 分别降低约 8.47、24.60、2.89 和 28.74 MiB。
+4. \`putImageData\` 无 flush 场景先产生大量 PageRecorder snapshot 分配；Context finalization 后 GLIBC live bytes 回到基线，约 24.60 MiB 的 RSS 再由 malloc_trim 归还。
+5. flags=1 + RGB565 syncIn 场景也在 wrapper finalization 后回到 GLIBC live-byte 基线；此前观察到的高 RSS 主要进入 allocator free space，而不是继续作为 live GLIBC allocations 存活。
+
+**结论（证据范围）：** 结合 Skia 源码中的 PixelRef calloc/free 路径、Canvas/Context finalization、GLIBC \`uordblks/fordblks\` 变化，以及 malloc_trim 后 RSS 显著下降，当前证据强烈支持：大部分残留 RSS 是 GLIBC allocator 保留的空闲 arena 页面，而不是仍被引用的 Canvas/Skia backing store。
+
+这仍是 GLIBC 聚合统计，不是对每一个 846,400-byte PixelRef 指针的逐笔 free trace；不能据此声称已直接观测每一次 Rust Drop 或每一个 PixelRef destructor。若需要逐指针证明，需构建带 Skia 自身 instrumentation 的 native binary，而不是继续用进程 RSS 推断。
+
+### CI 总结果
+
+Run #102：
+
+- 显式 GC S31 memory stress：2/2 通过；
+- GLIBC backing-store release probe：6/6 通过；
+- 完整 \`npm test\`：144 passed、0 failed、18 skipped；
+- SDK 检查、四个 XTENSA AOT 示例构建均通过。
+
+### 下一步
+
+0c.3.5.4.1 的分配来源归因与 0c.3.5.4.2 的 backing-store / GLIBC release 验证均已完成。下一步 0c.3.5.4.3 不再重复追查已确认的 GLIBC free-arena retention，而是核对 S31 设备 profile 中实际使用的 surface flags / ptr 组合、Skia cache purge 与 allocator trim 的边界，并检查 trim 后仍无法解释的残留。随后再做 0c.3.5.4.4 长循环稳定性验证。
+
 ## 本阶段边界与验收
 
 本阶段只建立可重复的分配归因数据，不修改：
@@ -239,7 +293,7 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 - 输出按场景分组的 memory / smaps 样本；
 - 不把 memory growth 的原因提前归结为 mimalloc、Skia cache 或 Native leak。
 
-后续 0c.3.5.4.2 再根据本阶段数据，针对 PixelRef / SkImage snapshot / PageRecorder 生命周期和 allocator page retention 设计更窄的实验。
+0c.3.5.4.1 分配来源归因与 0c.3.5.4.2 GLIBC backing-store release 验证已完成；下一阶段进入 0c.3.5.4.3，核对实际 S31 profile flags / ptr 组合及剩余 cache / allocator 边界。
 
 ## 上游源码
 
