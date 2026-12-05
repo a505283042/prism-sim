@@ -8,7 +8,8 @@
     "test": "node --test test/*.test.js",
     "portable": "python desktop/package_desktop.py",
     "check-sdk": "node scripts/check-sdk.js",
-    "test:gfx-memory": "node --expose-gc --test test/gfx-native-memory.test.js"
+    "test:gfx-memory": "node --expose-gc --test test/gfx-native-memory.test.js",
+    "test:gfx-diagnostics": "node --expose-gc --test test/gfx-native-memory-diagnostics.test.js"
   },
   "engines": {
     "node": ">=22"
@@ -20,4 +21,4 @@
     "pngjs": "7.0.0",
     "ws": "8.18.3"
   }
-}
+}\n
