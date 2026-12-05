@@ -61,7 +61,8 @@ function sampleSeries(run, count, step = 10) {
   return samples;
 }
 const scenario = process.argv[2];
-let report;\nlet metrics = null;
+let report;
+let metrics = null;
 if (scenario === 'canvas-create-destroy') {
   report = sampleSeries(() => {
     let canvas = createCanvas(WIDTH, HEIGHT);
@@ -91,5 +92,6 @@ process.stdout.write(JSON.stringify({
   scenario,
   gcAvailable: typeof global.gc === 'function',
   samples: report,
+  metrics,
   final: snapshot()
-}) + '\\n');
+}) + '\n');
