@@ -1,0 +1,113 @@
+# P1.3.3.0c.3.5.3 — Native Canvas 所有权与释放路径审计
+
+## 目标
+
+本阶段不改变正式 GFX 释放策略。目标是把 Host 创建的 Native Canvas 全部纳入可追踪工厂，并用 WeakRef / FinalizationRegistry 验证 JavaScript Canvas wrapper 与 2D context wrapper 在各生命周期节点是否仍然可达。
+
+本审计区分三个概念：
+
+1. **逻辑引用释放**：Host、Surface、Frame 或 Bitmap 不再持有 Canvas。
+2. **Native 对象终结**：@napi-rs/canvas 的 N-API wrapper/context finalizer 执行，Rust/Skia 对象进入 Drop 路径。
+3. **进程内存归还**：Native allocator 将已释放页面归还给操作系统，体现为 RSS 下降。
+
+WeakRef/FinalizationRegistry 可以验证前两层的对象可达性/终结信号，但不能单独证明第三层。RSS 不下降也不能单独证明泄漏。
+
+## 当前 Host 所有权图
+
+~~~text
+Host
+├── screen ───────────────> Canvas ──> 2D Context
+├── camera (optional) ────> Canvas ──> 2D Context
+├── handles: Map
+│   ├── surface ──────────> Canvas ──> 2D Context
+│   └── bitmap ───────────> Canvas ──> 2D Context
+└── gfxFrame (at most one)
+    └── draft ────────────> Canvas ──> 2D Context
+~~~
+
+@napi-rs/canvas 内部还建立了反向 JavaScript 引用：Canvas 持有 ctx，2D Context 的 canvas 属性又指回 Canvas。因此 Canvas 与 Context 构成可被 V8 循环 GC 回收的对象环；只要环外仍有一个强引用，二者就仍然存活。
+
+## Host 侧生命周期
+
+| 对象 | 创建点 | 正常释放/转移点 | 需要注意 |
+|---|---|---|---|
+| Screen Canvas | Host constructor | Host 对象不再持有 screen | Host.stop() 当前没有将 this.screen 置空 |
+| Camera Canvas | 可选 camera 解码 | Host 对象不再持有 camera | Host.stop() 当前没有将 this.camera 置空 |
+| Surface Canvas | aster_surface_create | aster_surface_destroy 或 Host.stop() 清空 handles | Surface handle 是强引用根 |
+| GFX Draft Canvas | Frame Begin | Cancel、失败、Pause、Surface destroy、Stop | discardGfxFrame() 清空 draft.canvas 并清空 host.gfxFrame |
+| Commit 后 Canvas | 原 GFX Draft | 所有权转移给 Surface | 旧 s.canvas 被新 Canvas 替换 |
+| Bitmap Canvas | aster_gfx_bmp_load | aster_gfx_bmp_free 或 Host.stop 清空 handles | Bitmap handle 是强引用根 |
+| Decode Source Canvas | decodeImage() | 解码函数返回后应可回收 | 临时中间 Canvas |
+| Probe/Render Result Canvas | aster_img_probe / aster_img_render | API 调用返回后应可回收 | 不应存入长期 handle |
+
+## @napi-rs/canvas@0.1.100 上游实现核对
+
+项目锁定版本为 0.1.100。本阶段核对该版本上游源码：
+
+- [CanvasElement 与 Context 互相引用、尺寸 setter](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L99-L177)
+  - CanvasElement 保存 ClassInstance<CanvasRenderingContext2D>。
+  - Context 的 canvas 属性反向引用 Canvas。
+  - width 小于等于 0 会被改为 350；height 小于等于 0 会被改为 150。
+  - width/height setter 会用新的 Context::new(...) 替换旧 Context，并调整 external-memory 记账。
+- [Canvas Context 的 custom finalizer](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/ctx.rs#L1539-L1549)
+  - Context finalizer 对应的 Rust 对象终结时，调用 adjust_external_memory 减去当前尺寸对应的 RGBA 字节数。
+- [Skia Surface 的 Rust Drop](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/sk.rs#L2290-L2305)
+  - Surface::drop() 调用 skiac_surface_destroy；SVG Surface 还单独销毁其 Canvas。
+- [Canvas 公共 TypeScript API](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/index.d.ts#L807-L847)
+  - Canvas API 有 width、height、getContext、编码和导出方法；没有公开的 dispose() / destroy() 方法。
+- [Native allocator](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L36-L37)
+  - 该版本使用 mimalloc 作为 Rust global allocator。
+- [clearAllCache 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L1057-L1060) 与 [Skia C++ 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/skia-c/skia_c.cpp#L110-L112)
+  - clearAllCache() 调用 SkGraphics::PurgeAllCaches()。这是 Skia 全局缓存清理，不是 Canvas 对象的显式 dispose，也不应在本阶段直接加入生产生命周期。
+
+### 对此前 Reset 实验的更正
+
+canvas.width = 0; canvas.height = 0; 不是释放 API。上游 setter 将尺寸分别归一化为 350×150，并重建 Context。它可能释放旧 Surface，但会立即建立新的 backing store；若旧 Context 仍被外部引用，旧 Surface 也可能继续存活。
+
+因此，Reset 实验不能被解释为“显式释放成功”，也不能将该操作加入生产清理路径。
+
+## 本阶段新增的诊断能力
+
+Host 增加统一的可选 canvasFactory(width, height, owner) 注入点。默认仍直接调用原来的 createCanvas(width, height)，不改变生产默认行为。
+
+已纳入追踪的 owner：
+
+- screen
+- surface
+- gfx-frame
+- image-decode-source
+- image-decode-result
+
+现有 gfxCanvasFactory 失败注入点继续保留，优先级不变。
+
+诊断器对 Canvas 和其 2D Context 分别保存 WeakRef，并用 FinalizationRegistry 记录 wrapper 终结回调。它覆盖：
+
+1. Begin → Cancel：Draft 是否从 Host.gfxFrame 释放。
+2. Begin → Commit：Draft 是否转移给 Surface，旧 Surface Canvas 是否失去根引用。
+3. Surface destroy：活动 Draft 和已提交 Canvas 是否均可回收。
+4. Bitmap load/free：解码中间 Canvas 是否释放，Bitmap handle 是否正确持有/释放结果 Canvas。
+5. Image probe/render：临时解码 Canvas 是否在 API 返回后可回收。
+6. Host.stop：活动 Draft 和 handles 中的 Surface 是否释放；Screen 是否仍被 Host.screen 持有。
+7. 显式清空 Host.screen 后，Screen Canvas/Context wrapper 是否可回收。
+
+测试最后会调用一次 clearAllCache() 并记录 RSS、HeapUsed、External、ArrayBuffers 前后值。该步骤只用于区分 Skia cache 与对象引用问题，不是生产释放策略。
+
+## 运行
+
+~~~bash
+npm run test:gfx-ownership
+npm run test:gfx-diagnostics
+npm test
+~~~
+
+## 判读原则
+
+- **WeakRef 仍存活**：说明 Canvas 或 Context wrapper 仍有强引用根，先追查 Host/handle/frame/外部 context 引用。
+- **WeakRef 已清除，FinalizationRegistry 有回调**：说明 wrapper 已终结；结合 @napi-rs/canvas custom finalizer 与 Rust Surface::drop() 路径，可认为 native 对象进入其析构路径。
+- **wrapper 已终结，但 RSS 不下降**：不能直接判为泄漏；需要结合 external-memory 记账、Skia cache purge 后数据，以及 mimalloc 的页面保留行为继续分析。
+- **Host.stop 后 screen 仍存活**：当前 Host.screen 是明确的强引用根；这不等于 Stop 后必然泄漏，但若 Host 实例会长期保留，就需要在后续生命周期设计中明确是否应释放 screen/camera。
+- **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应转向 native allocator / Skia surface / deferred recording 的原生层分析，而不是继续增加 JavaScript null 赋值。
+
+## 本阶段边界
+
+本阶段只验证对象所有权和可达性，不修改 discardGfxFrame()、Commit 或 Host.stop() 的正式释放策略；不把 RSS 下降设为单次测试硬性断言；不将 clearAllCache() 当作常规 APP 生命周期操作。
