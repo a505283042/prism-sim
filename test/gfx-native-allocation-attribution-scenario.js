@@ -71,10 +71,13 @@ function snapshot() {
 }
 
 function command(name, args) {
+  const childEnv = { ...process.env };
+  delete childEnv.LD_PRELOAD;
   const result = spawnSync(name, args, {
     encoding: 'utf8',
     timeout: 15000,
-    maxBuffer: 8 * 1024 * 1024
+    maxBuffer: 8 * 1024 * 1024,
+    env: childEnv
   });
   if (result.error) return { available: false, error: result.error.message };
   return {
