@@ -214,6 +214,8 @@ async function runScenario(name) {
   assertGc();
   const nativeBinary = nativeBinaryReport();
   let source = null;
+  let persistent = null;
+  let imageData = null;
   let fixture = null;
   let runOne;
   let cycles;
@@ -253,6 +255,30 @@ async function runScenario(name) {
       const target = trackedCanvas(WIDTH, HEIGHT, 'encode-target');
       target.context.drawImage(source.canvas, 0, 0);
       target.canvas.toBuffer('image/png');
+    };
+  } else if (name === 'canvas-get-image-data') {
+    cycles = 30;
+    sampleEvery = 5;
+    persistent = trackedCanvas(WIDTH, HEIGHT, 'get-image-data');
+    persistent.context.fillStyle = '#2468ac';
+    persistent.context.fillRect(0, 0, WIDTH, HEIGHT);
+    runOne = () => persistent.context.getImageData(0, 0, WIDTH, HEIGHT);
+  } else if (name === 'canvas-put-image-data-persistent') {
+    cycles = 30;
+    sampleEvery = 5;
+    persistent = trackedCanvas(WIDTH, HEIGHT, 'put-image-data');
+    imageData = persistent.context.createImageData(WIDTH, HEIGHT);
+    imageData.data.fill(255);
+    runOne = () => persistent.context.putImageData(imageData, 0, 0);
+  } else if (name === 'canvas-put-image-data-flush') {
+    cycles = 30;
+    sampleEvery = 5;
+    persistent = trackedCanvas(WIDTH, HEIGHT, 'put-image-data-flush');
+    imageData = persistent.context.createImageData(WIDTH, HEIGHT);
+    imageData.data.fill(255);
+    runOne = () => {
+      persistent.context.putImageData(imageData, 0, 0);
+      persistent.canvas.toBuffer('image/png');
     };
   } else if (name === 'frame-cancel-no-copy') {
     cycles = 30;
@@ -307,6 +333,8 @@ async function runScenario(name) {
     fixture = null;
   }
   source = null;
+  persistent = null;
+  imageData = null;
 
   await collect(12);
   const afterGc = snapshot();
