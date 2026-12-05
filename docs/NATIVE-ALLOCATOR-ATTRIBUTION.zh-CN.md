@@ -114,7 +114,7 @@ Skia 的 SkMemory_malloc.cpp 使用标准 C allocator。实际打包的 Linux .n
 
 也会被完整的 npm test 自动执行。
 
-十三种场景分别在独立 Node 子进程中运行，全部启用 --expose-gc，并在采样点之间等待 GC / FinalizationRegistry：
+十二种 ABI-valid 场景分别在独立 Node 子进程中运行，全部启用 --expose-gc，并在采样点之间等待 GC / FinalizationRegistry：
 
 1. canvas-create-destroy：只创建、取得 Context 并销毁 Canvas；
 2. canvas-fill-rect：增加 deferred fillRect；
@@ -125,10 +125,9 @@ Skia 的 SkMemory_malloc.cpp 使用标准 C allocator。实际打包的 Linux .n
 7. canvas-put-image-data-flush：每次 putImageData 后执行 PNG encode，触发 flush / layer consolidation；
 8. frame-cancel-no-copy：S31 Frame Cancel，不复制 committed Canvas；
 9. frame-cancel-copy：S31 Frame Cancel，包含 committed Canvas -> draft 的 drawImage；
-10. frame-cancel-no-copy-sync565：不复制 Canvas，但启用 RGB565 syncIn；
-11. frame-cancel-copy-sync565：复制 Canvas，并启用 RGB565 syncIn；
-12. frame-commit-copy-present：S31 Commit，包含 drawImage、Surface 替换、Screen present 和 PNG 编码；
-13. frame-commit-copy-present-sync565：在 Commit 场景中同时启用 RGB565 syncIn / syncOut。
+10. frame-cancel-copy-sync565：flags=0 APP-owned surface，复制 Canvas 并启用 RGB565 syncIn；
+11. frame-commit-copy-present：S31 Commit，包含 drawImage、Surface 替换、Screen present 和 PNG 编码；
+12. frame-commit-copy-present-sync565：flags=0 APP-owned surface，在 Commit 场景中同时启用 RGB565 syncIn / syncOut。
 
 每个子进程记录：
 
@@ -168,7 +167,7 @@ MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显
 
 ### 12 个 ABI-valid 隔离场景
 
-GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景。所有场景都启用 \`--expose-gc\`，在 GC 前后等待事件循环；13/13 通过。每个场景的 Canvas / Context wrapper 均全部 Finalization，最终 WeakRef alive 均为 0。
+Run #86 最初执行了 13 个场景；后续 ABI 审计确认其中 flags=1 且 ptr 非零的人工构造组合不可达，已移除。当前保留 12 个 ABI-valid 场景，Run #109 的 12/12 均通过。所有场景都启用 --expose-gc 并等待 FinalizationRegistry；Canvas / Context wrapper 最终均不可达。
 
 下表 RSS delta 是 afterWarmup 到 afterGc 的变化，单位 MiB。它是 Ubuntu 24.04 / Node 22.20.0 runner 的单次观测值，不是跨平台性能指标。
 
@@ -218,9 +217,9 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 1. Skia Raster pixel backing store 走 Skia PixelRef → sk_calloc_canfail → GLIBC calloc；释放路径为 PixelRef destructor → free。
 2. PageRecorder 的 putImageData 会复制像素并保留 SkPicture layer；getImageData 会使用持久 RecordingSurface。
 3. Context::flush 会回放并合并 layers；Canvas-to-Canvas drawImage 会先 flush source Context。
-4. 普通 S31 flags=0 路径有 source flush，因此本次强制 GC 测试中呈现有界 warm-up，而非持续按帧线性增长。
-5. flags=1 + RGB565 syncIn 是已确认的例外路径：跳过 drawImage flush 后，PageRecorder layers 会线性增加。是否在产品实际 APP / Surface 配置中使用该组合，需要后续确认。
-6. RSS 在 wrapper 全部 finalization 后仍高于 warm-up 基线；目前更像 GLIBC / Skia 分配释放后的 resident-page retention 或缓存，但尚未证明是哪一层。下一阶段需要 malloc_info / malloc_trim 与 PixelRef / RecordingSurface 的更窄实验。
+4. 当前 ABI 的 flags=1 full-panel no-copy surface 必然 ptr=0，因此 syncIn(s) 不会写 RGB565 / PageRecorder layer；flags=0 APP-owned surface 才能 acquire 非零 ptr，并通过下一帧 drawImage flush source Context。
+5. 人工构造的 flags=1 + 非零 ptr 场景不属于真实 S31 路径，其 +27.61 MiB RSS 数据已从 ABI-valid 结论中剔除。
+6. RSS 在 wrapper 全部 finalization 后仍高于 warm-up 基线；0c.3.5.4.2 的 mallinfo2 / malloc_trim 已确认大部分残留来自 GLIBC free-arena page retention，而不是 live Canvas backing store。下一阶段只需检查 trim 后仍无法解释的残留。
 
 ## 0c.3.5.4.2 — Native backing-store release / GLIBC arena verification
 
@@ -238,7 +237,7 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 
     npm run test:gfx-release
 
-### Run #102 实测数据
+### Run #109 实测数据
 
 GitHub Actions Run #109：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通过；所有四个场景 Canvas / Context WeakRef 均为 0。
 
@@ -253,11 +252,11 @@ GitHub Actions Run #109：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通�
 
 ### 关键观察
 
-1. 所有 Canvas / Context wrapper 已 finalization 后，GLIBC \`uordblks\` 与创建场景前相比仅变化约 -8.7 KB 至 +4.7 KB；没有留下与 460×460 RGBA backing store 或连续 PageRecorder snapshots 同量级的 GLIBC live allocation。
+1. 所有 Canvas / Context wrapper 已 finalization 后，GLIBC \`uordblks\` 与创建场景前相比仅变化约 -7.5 KB 至 +10.4 KB；没有留下与 460×460 RGBA backing store 或连续 PageRecorder snapshots 同量级的 GLIBC live allocation。
 2. 与此同时，\`fordblks\` 大幅增加，说明这些分配已经回到 GLIBC allocator 的可复用空闲空间，但 arena 仍持有这些页。
-3. \`clearAllCache()\` 对四个场景的 RSS 几乎没有影响（变化 0–12 KiB）；随后 \`malloc_trim(0)\` 将 RSS 分别降低约 8.47、24.60、2.89 和 28.74 MiB。
-4. \`putImageData\` 无 flush 场景先产生大量 PageRecorder snapshot 分配；Context finalization 后 GLIBC live bytes 回到基线，约 24.60 MiB 的 RSS 再由 malloc_trim 归还。
-5. flags=1 + RGB565 syncIn 场景也在 wrapper finalization 后回到 GLIBC live-byte 基线；此前观察到的高 RSS 主要进入 allocator free space，而不是继续作为 live GLIBC allocations 存活。
+3. \`clearAllCache()\` 对四个场景的 RSS 几乎没有影响（变化 0–12 KiB）；随后 \`malloc_trim(0)\` 将 RSS 分别降低约 8.47、24.57、3.57 和 4.41 MiB。
+4. \`putImageData\` 无 flush 场景先产生大量 PageRecorder snapshot 分配；Context finalization 后 GLIBC live bytes 回到基线，约 24.57 MiB 的 RSS 再由 malloc_trim 归还。
+5. ABI-valid 的 frame-cancel-no-copy（flags=1、ptr=0）在 wrapper finalization 后回到 GLIBC live-byte 基线；trim 释放约 4.41 MiB RSS。
 
 **结论（证据范围）：** 结合 Skia 源码中的 PixelRef calloc/free 路径、Canvas/Context finalization、GLIBC \`uordblks/fordblks\` 变化，以及 malloc_trim 后 RSS 显著下降，当前证据强烈支持：大部分残留 RSS 是 GLIBC allocator 保留的空闲 arena 页面，而不是仍被引用的 Canvas/Skia backing store。
 
@@ -265,11 +264,11 @@ GitHub Actions Run #109：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通�
 
 ### CI 总结果
 
-Run #102：
+Run #109：
 
 - 显式 GC S31 memory stress：2/2 通过；
 - GLIBC backing-store release probe：6/6 通过；
-- 完整 \`npm test\`：144 passed、0 failed、18 skipped；
+- 完整 \`npm test\`：146 passed、0 failed、18 skipped；
 - SDK 检查、四个 XTENSA AOT 示例构建均通过。
 
 ### 下一步
