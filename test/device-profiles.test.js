@@ -19,8 +19,8 @@ test('fakepod-s31 is a named profile with the board display geometry', () => {
   const profile = getDeviceProfile('fakepod-s31');
   assert.equal(profile.id, 'fakepod-s31');
   assert.equal(profile.board, 'fakepod-s31');
-  assert.equal(profile.soc, 'esp32-s3');
-  assert.equal(profile.arch, 1); // ASTER_ARCH_XTENSA
+  assert.equal(profile.soc, 'esp32-s31');
+  assert.equal(profile.arch, 3); // ASTER_ARCH_RISCV
   assert.equal(profile.width, 460);
   assert.equal(profile.height, 460);
   assert.equal(profile.display.controller, 'CO5300');
@@ -53,10 +53,10 @@ test('S31 ABI system and display info report profile identity and known capaciti
     assert.equal(api.aster_system_get_info(512, 128), 0);
     assert.equal(host.string(524, 16).split('\0')[0], 'esp-idf');
     assert.equal(host.string(540, 40).split('\0')[0], 'fakepod-s31');
-    assert.equal(host.string(580, 24).split('\0')[0], 'esp32-s3');
-    assert.equal(host.u32(604), 1); // Xtensa
+    assert.equal(host.string(580, 24).split('\0')[0], 'esp32-s31');
+    assert.equal(host.u32(604), 3); // RISC-V
     assert.equal(host.u32(608), 0); // CPU frequency not asserted by profile
-    assert.equal(host.u32(612), 2); // ESP32-S3 dual-core
+    assert.equal(host.u32(612), 0); // CPU count not yet confirmed
     assert.equal(host.u32(616), 0); // Internal SRAM not asserted
     assert.equal(host.u32(620), 8 * 1024 * 1024); // N16R8 PSRAM capacity
     assert.equal(host.u32(624), 16 * 1024 * 1024); // N16R8 flash capacity
