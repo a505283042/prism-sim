@@ -62,30 +62,47 @@ function memorySnapshot() {
   return { rss, heapUsed, external, arrayBuffers };
 }
 
-function collectIfAvailable() {
-  if (typeof global.gc === 'function') {
-    global.gc();
-    global.gc();
+async function drainEventLoop(rounds = 2) {
+  for (let i = 0; i < rounds; i++) {
+    await new Promise(resolve => setImmediate(resolve));
+    if (typeof global.gc === 'function') global.gc();
+    await new Promise(resolve => setImmediate(resolve));
   }
 }
 
-test('S31 native Canvas memory stress keeps transaction accounting bounded over repeated lifecycle cycles', t => {
+test('S31 native Canvas memory stress keeps transaction accounting bounded over repeated lifecycle cycles', async t => {
   const fixture = makeHost();
   const { host } = fixture;
   const before = memorySnapshot();
 
   // Warm up native allocations and the Canvas implementation before sampling.
+  let eventLoopYields = 0;
   for (let i = 0; i < 10; i++) {
     fixture.cancel();
     fixture.commit();
+    await drainEventLoop(1);
+    eventLoopYields++;
   }
-  collectIfAvailable();
+  await drainEventLoop(3);
+  eventLoopYields += 3;
   const afterWarmup = memorySnapshot();
 
   // Repeatedly allocate and discard private drafts, then replace the committed
   // surface. This exercises both cancellation and ownership transfer.
-  for (let i = 0; i < 120; i++) fixture.cancel();
-  for (let i = 0; i < 60; i++) fixture.commit();
+  for (let i = 0; i < 120; i++) {
+    fixture.cancel();
+    if ((i + 1) % 5 === 0) {
+      await drainEventLoop(1);
+      eventLoopYields++;
+    }
+  }
+  for (let i = 0; i < 60; i++) {
+    fixture.commit();
+    if ((i + 1) % 5 === 0) {
+      await drainEventLoop(1);
+      eventLoopYields++;
+    }
+  }
 
   assert.equal(host.metrics.gfxFrameAllocations, 200);
   assert.equal(host.metrics.gfxFrameReleases, 200);
@@ -93,7 +110,8 @@ test('S31 native Canvas memory stress keeps transaction accounting bounded over 
   assert.equal(host.metrics.gfxFramePeakBytes, FRAME_BYTES);
   assert.equal(host.gfxFrame, null);
 
-  collectIfAvailable();
+  await drainEventLoop(8);
+  eventLoopYields += 8;
   const afterStress = memorySnapshot();
   for (const sample of [before, afterWarmup, afterStress]) {
     for (const value of Object.values(sample)) {
@@ -106,11 +124,14 @@ test('S31 native Canvas memory stress keeps transaction accounting bounded over 
   t.diagnostic(JSON.stringify({
     memory: { before, afterWarmup, afterStress },
     gcAvailable: typeof global.gc === 'function',
+    eventLoopYields,
     cycles: 200,
     frameBytes: FRAME_BYTES
   }));
   assert.equal(host.metrics.gfxFrameActiveBytes, 0);
   host.stop();
+  host.screen = null;
+  await drainEventLoop(3);
 });
 
 test('S31 recovers after a native Canvas allocation failure', () => {
