@@ -181,10 +181,20 @@ function frameControl(host, s, arena, len) {
   if (action === 1) {
     if (id) return -1;
     if (host.gfxFrame || host.paused) return -5;
+    const graphicsBudget = host.deviceProfile?.graphics || {};
     const frameMaxPixels =
-      host.deviceProfile?.graphics?.frameMaxPixels ??
+      graphicsBudget.frameMaxPixels ??
       (host.deviceProfile?.soc === 'esp32p4' ? 230400 : 153600);
-    if (s.w * s.h > frameMaxPixels) return -1;
+    // @napi-rs/canvas stores RGBA pixels. A frame transaction temporarily
+    // keeps the committed canvas and a private draft canvas alive together.
+    // This is a simulator-host allocation guard, not physical device memory.
+    const estimatedTransactionBytes = s.w * s.h * 4 * 2;
+    const frameMaxTransactionBytes =
+      graphicsBudget.frameMaxTransactionBytes ?? frameMaxPixels * 4 * 2;
+    if (
+      s.w * s.h > frameMaxPixels ||
+      estimatedTransactionBytes > frameMaxTransactionBytes
+    ) return -1;
     if ((host.gfxFrameSequence || 0) === 0xffffffff) return -11;
     host.syncIn(s);
     const draft = { ...s, ptr: 0, canvas: createCanvas(s.w, s.h) };
