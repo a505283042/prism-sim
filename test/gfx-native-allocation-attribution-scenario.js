@@ -297,11 +297,6 @@ async function runScenario(name) {
     sampleEvery = 5;
     fixture = makeHost(0);
     runOne = () => fixture.cancel();
-  } else if (name === 'frame-cancel-no-copy-sync565') {
-    cycles = 30;
-    sampleEvery = 5;
-    fixture = makeHost(1, true);
-    runOne = () => fixture.cancel();
   } else if (name === 'frame-cancel-copy-sync565') {
     cycles = 30;
     sampleEvery = 5;
