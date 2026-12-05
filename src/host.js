@@ -534,7 +534,7 @@ class Host {
         if (!w || !hh || x < 0 || y < 0 || x + w > s.w || y + hh > s.h || pitch < w) return -1;
         this.bytes(p, ((hh - 1) * pitch + w) * 2);
         this.syncIn(s);
-        const temp = createCanvas(w, hh),
+        const temp = this.createNativeCanvas(w, hh, 'surface-flush-temp'),
           b = Buffer.alloc(w * hh * 2);
         for (let i = 0; i < hh; i++) this.bytes(p + i * pitch * 2, w * 2).copy(b, i * w * 2);
         from565(temp, b);
