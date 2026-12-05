@@ -7,7 +7,8 @@
     "start": "node src/desktop-cli.js",
     "test": "node --test test/*.test.js",
     "portable": "python desktop/package_desktop.py",
-    "check-sdk": "node scripts/check-sdk.js"
+    "check-sdk": "node scripts/check-sdk.js",
+    "test:gfx-memory": "node --expose-gc --test test/gfx-native-memory.test.js"
   },
   "engines": {
     "node": ">=22"
