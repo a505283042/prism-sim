@@ -157,7 +157,14 @@ async function main() {
   const handle = addSurface();
   const initialSurface = latest('surface');
 
-  // A. A draft is strongly owned by Host.gfxFrame until Cancel.
+  // A. Partial flush creates a short-lived staging Canvas.
+  const flushPixels = 45000;
+  new Uint16Array(host.memory.buffer, flushPixels, 4).set([0xf800, 0x07e0, 0x001f, 0xffff]);
+  assert.equal(api.aster_surface_flush(handle, flushPixels, 0, 0, 2, 2, 2), 0, 'surface flush failed');
+  const flushTemp = latest('surface-flush-temp');
+  await expectCollected(flushTemp, 'Surface flush releases temporary Canvas');
+
+  // B. A draft is strongly owned by Host.gfxFrame until Cancel.
   let id = begin(handle);
   const cancelledDraft = latest('gfx-frame');
   await expectAlive(screen, 'screen remains owned by live Host');
@@ -168,13 +175,13 @@ async function main() {
   await expectAlive(initialSurface, 'Cancel preserves committed surface');
   await expectAlive(screen, 'Cancel preserves screen');
 
-  // B. Commit transfers the draft to the Surface and releases the previous Canvas.
+  // C. Commit transfers the draft to the Surface and releases the previous Canvas.
   commit(handle);
   const committedDraft = latest('gfx-frame');
   await expectCollected(initialSurface, 'Commit releases replaced surface Canvas');
   await expectAlive(committedDraft, 'Commit transfers draft ownership to surface');
 
-  // C. Surface destroy discards an active draft and releases the committed Canvas.
+  // D. Surface destroy discards an active draft and releases the committed Canvas.
   id = begin(handle);
   const destroyedSurfaceDraft = latest('gfx-frame');
   assert.equal(api.aster_surface_destroy(handle), 0, 'surface destroy failed');
@@ -182,7 +189,7 @@ async function main() {
   await expectCollected(committedDraft, 'Surface destroy releases committed Canvas');
   await expectAlive(screen, 'surface destroy preserves screen');
 
-  // D. Decode path: temporary source Canvas is released; bitmap output remains owned by its handle.
+  // E. Decode path: temporary source Canvas is released; bitmap output remains owned by its handle.
   new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
   const bitmapOut = OUTPUT;
   assert.equal(api.aster_gfx_bmp_load(INPUT, assetPath.length, 4, 4, bitmapOut, bitmapOut + 4, bitmapOut + 8), 0);
@@ -194,7 +201,7 @@ async function main() {
   assert.equal(api.aster_gfx_bmp_free(bitmapHandle), 0, 'bitmap free failed');
   await expectCollected(bitmapCanvas, 'Bitmap free releases decoded Canvas');
 
-  // E. Probe and render use temporary decode canvases and must retain neither after return.
+  // F. Probe and render use temporary decode canvases and must retain neither after return.
   new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
   host.u32(OUTPUT, 88);
   host.u32(OUTPUT + 4, 1);
@@ -217,7 +224,7 @@ async function main() {
   await expectCollected(renderSource, 'Image render releases decode source Canvas');
   await expectCollected(renderCanvas, 'Image render releases decoded Canvas');
 
-  // F. Host.stop releases handles and an active draft, but intentionally retains Host.screen.
+  // G. Host.stop releases handles and an active draft, but intentionally retains Host.screen.
   const stopHandle = addSurface();
   begin(stopHandle);
   const stopDraft = latest('gfx-frame');
