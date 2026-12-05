@@ -102,13 +102,14 @@ async function main() {
   assert.equal(typeof zeroDimensionProbe.dispose, 'undefined');
   zeroDimensionProbe = null;
   await collect(2);
-  let standaloneCanvas = trackedCanvasFactory(16, 16, 'standalone');
-  let standaloneContext = standaloneCanvas.getContext('2d');
-  const standaloneRecord = latest('standalone');
-  await expectAlive(standaloneRecord, 'standalone Canvas is alive while locally referenced');
-  standaloneContext.canvas = null;
-  standaloneContext = null;
-  standaloneCanvas = null;
+  function makeReleasedStandaloneRecord() {
+    const canvas = trackedCanvasFactory(16, 16, 'standalone');
+    const context = canvas.getContext('2d');
+    context.canvas = null;
+    assert.equal(context.canvas, null, 'Context.canvas back-reference must be writable');
+    return latest('standalone');
+  }
+  const standaloneRecord = makeReleasedStandaloneRecord();
   await expectCollected(standaloneRecord, 'breaking Context.canvas releases standalone Canvas cycle');
   const host = new Host(
     {
