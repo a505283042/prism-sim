@@ -240,6 +240,7 @@ async function main() {
     canvasPackageVersion: require('../package.json').dependencies['@napi-rs/canvas'],
     zeroDimensionSetter: { afterWidthZero, afterHeightZero, disposeMethod: false },
     gcAvailable: typeof global.gc === 'function',
+    weakRefPreflight: true,
     trackedCanvasCount: records.length,
     trackedRoles: records.reduce((counts, item) => {
       counts[item.role] = (counts[item.role] || 0) + 1;
