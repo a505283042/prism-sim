@@ -15,7 +15,8 @@ const { getDeviceProfile } = require('./device-profiles');
 const version = require('../package.json').version;
 const help = `aster-sim ${version} — Aster ABI ${compatibility.abi} WASM APP simulator
 Usage: aster-sim APP.ast [--profile generic|fakepod-s31] [--resolution 240x320] [options]
-  --profile ID           Device profile (generic, fakepod-s31; default generic)\n  --width N --height N    Override profile window size; manifest orientation applies.
+  --profile ID           Device profile (generic, fakepod-s31; default generic)
+  --width N --height N    Override profile window size; manifest orientation applies.
   --scale N              Window display scale (default 2; APP pixels unchanged)
   --headless --frames N  Run N frames without a window (CI; default 120)
   --screenshot FILE.png  Save final screen on exit
@@ -39,7 +40,8 @@ Usage: aster-sim APP.ast [--profile generic|fakepod-s31] [--resolution 240x320] 
 Only WASM is executed; any native AOT payload in .ast is ignored.
 `;
 function parse(argv) {
-  const opts = { profile: 'generic', width: 240, height: 320, scale: 2, port: 0, watchdog: 10, files: [] };\n  let widthExplicit = false, heightExplicit = false;
+  const opts = { profile: 'generic', width: 240, height: 320, scale: 2, port: 0, watchdog: 10, files: [] };
+  let widthExplicit = false, heightExplicit = false;
   const booleans = {
     '--headless': 'headless',
     '--no-open': 'noOpen',
@@ -73,11 +75,18 @@ function parse(argv) {
       opts[booleans[arg]] = true;
       continue;
     }
-    if (arg === '--profile') {\n      const value = argv[++i];\n      if (!value || value.startsWith('--')) throw Error('Missing value for --profile');\n      opts.profile = value;\n      continue;\n    }\n    if (arg === '--resolution') {
+    if (arg === '--profile') {
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) throw Error('Missing value for --profile');
+      opts.profile = value;
+      continue;
+    }
+    if (arg === '--resolution') {
       const match = /^(\d+)[xX](\d+)$/.exec(argv[++i] || '');
       if (!match) throw Error('Resolution must be WIDTHxHEIGHT');
       opts.width = Number(match[1]);
       opts.height = Number(match[2]);
+      widthExplicit = heightExplicit = true;
       continue;
     }
     if (values[arg]) {
@@ -87,13 +96,18 @@ function parse(argv) {
       opts[key] = ['width', 'height', 'scale', 'port', 'frames', 'watchdog'].includes(key)
         ? Number(value)
         : path.resolve(value);
+      if (key === 'width') widthExplicit = true;
+      if (key === 'height') heightExplicit = true;
       continue;
     }
     if (arg.startsWith('-')) throw Error(`Unknown option: ${arg}`);
     if (opts.files.length) throw Error('Pass one APP; use --apps for catalog');
     opts.files.push(path.resolve(arg));
   }
-  const profile = getDeviceProfile(opts.profile);\n  if (!widthExplicit) opts.width = profile.width;\n  if (!heightExplicit) opts.height = profile.height;\n  if (!opts.files.length) throw Error('APP path required; use --help');
+  const profile = getDeviceProfile(opts.profile);
+  if (!widthExplicit) opts.width = profile.width;
+  if (!heightExplicit) opts.height = profile.height;
+  if (!opts.files.length) throw Error('APP path required; use --help');
   for (const name of ['width', 'height'])
     if (!Number.isInteger(opts[name]) || opts[name] < 16 || opts[name] > 2048)
       throw Error(`${name} must be 16..2048`);
