@@ -196,6 +196,8 @@ async function main() {
 
   // E. Probe and render use temporary decode canvases and must retain neither after return.
   new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
+  host.u32(OUTPUT, 88);
+  host.u32(OUTPUT + 4, 1);
   assert.equal(api.aster_img_probe(INPUT, assetPath.length, OUTPUT, 88), 0, 'image probe failed');
   const probeSource = records.filter(item => item.role === 'image-decode-source').at(-1);
   const probeCanvas = records.filter(item => item.role === 'image-decode-result').at(-1);
