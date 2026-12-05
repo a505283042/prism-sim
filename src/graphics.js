@@ -181,7 +181,10 @@ function frameControl(host, s, arena, len) {
   if (action === 1) {
     if (id) return -1;
     if (host.gfxFrame || host.paused) return -5;
-    const frameMaxPixels =\n      host.deviceProfile?.graphics?.frameMaxPixels ??\n      (host.deviceProfile?.soc === 'esp32p4' ? 230400 : 153600);\n    if (s.w * s.h > frameMaxPixels) return -1;
+    const frameMaxPixels =
+      host.deviceProfile?.graphics?.frameMaxPixels ??
+      (host.deviceProfile?.soc === 'esp32p4' ? 230400 : 153600);
+    if (s.w * s.h > frameMaxPixels) return -1;
     if ((host.gfxFrameSequence || 0) === 0xffffffff) return -11;
     host.syncIn(s);
     const draft = { ...s, ptr: 0, canvas: createCanvas(s.w, s.h) };
