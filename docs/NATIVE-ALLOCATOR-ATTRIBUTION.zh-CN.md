@@ -34,6 +34,17 @@ src/ctx.rs 的 Context::new() 同时创建：
 - 一个 RGBA premultiplied Skia Surface；
 - 一个 PageRecorder，内部有 PictureRecorder、layer / picture / snapshot 引用，以及按需创建的 RecordingSurface。
 
+### PageRecorder 的像素读写路径
+
+这条路径与 S31 的 RGB565 同步直接相关：
+
+- getImageData → Context::get_image_data() → PageRecorder::get_pixels() → RecordingSurface::update()。RecordingSurface 会缓存一张用于增量回放的 Raster Surface，因此 getImageData 不只是临时读一个 JS 数组；每个 Context 可能因此额外持有一份像素 backing store。
+- putImageData → Context::put_image_data() → PageRecorder::put_pixels()。它会将当前 recording 和像素写入分别 finish 成 SkPicture，再 push 到 layers；像素写入使用 snapshot=true，因此 SkPicture 会复制并持有像素内容。
+- Context::flush() 会 playback_to()，并在 should_consolidate() 成立时创建 Surface image snapshot，再调用 consolidate_with_snapshot() 合并累积 layers。
+- CanvasElement.drawImage() 的 source 为 CanvasElement 时，会先对 source Context 调用 flush()，然后才取得 source bitmap。
+
+因此，反复 putImageData 而不触发 flush，可能让 PageRecorder layers 持续增长；反复 getImageData 则会使用持久的 RecordingSurface。当前模拟器的普通 GFX Begin（flags 不含 1）先 drawImage committed Canvas，再执行 syncIn；drawImage 对 source 的 flush 会先合并之前的 layers，随后本帧 putImageData 新增一层。flags 含 1 时跳过 drawImage，必须单独验证连续 syncIn 是否会积累 layers。
+
 ### Skia Raster Surface 与 backing store
 
 调用顺序：
@@ -103,15 +114,21 @@ Skia 的 SkMemory_malloc.cpp 使用标准 C allocator。实际打包的 Linux .n
 
 也会被完整的 npm test 自动执行。
 
-七种场景分别在独立 Node 子进程中运行，全部启用 --expose-gc，并在采样点之间等待 GC / FinalizationRegistry：
+十三种场景分别在独立 Node 子进程中运行，全部启用 --expose-gc，并在采样点之间等待 GC / FinalizationRegistry：
 
 1. canvas-create-destroy：只创建、取得 Context 并销毁 Canvas；
 2. canvas-fill-rect：增加 deferred fillRect；
 3. canvas-draw-image：增加 Canvas-to-Canvas drawImage；
 4. canvas-draw-image-encode：drawImage 后执行 PNG 编码；
-5. frame-cancel-no-copy：S31 Frame Cancel，不复制 committed Canvas；
-6. frame-cancel-copy：S31 Frame Cancel，包含 committed Canvas -> draft 的 drawImage；
-7. frame-commit-copy-present：S31 Commit，包含 drawImage、Surface 替换、Screen present 和 PNG 编码。
+5. canvas-get-image-data：在持久 Canvas 上重复 getImageData；
+6. canvas-put-image-data-persistent：在持久 Canvas 上重复 putImageData，不主动 flush；
+7. canvas-put-image-data-flush：每次 putImageData 后执行 PNG encode，触发 flush / layer consolidation；
+8. frame-cancel-no-copy：S31 Frame Cancel，不复制 committed Canvas；
+9. frame-cancel-copy：S31 Frame Cancel，包含 committed Canvas -> draft 的 drawImage；
+10. frame-cancel-no-copy-sync565：不复制 Canvas，但启用 RGB565 syncIn；
+11. frame-cancel-copy-sync565：复制 Canvas，并启用 RGB565 syncIn；
+12. frame-commit-copy-present：S31 Commit，包含 drawImage、Surface 替换、Screen present 和 PNG 编码；
+13. frame-commit-copy-present-sync565：在 Commit 场景中同时启用 RGB565 syncIn / syncOut。
 
 每个子进程记录：
 
