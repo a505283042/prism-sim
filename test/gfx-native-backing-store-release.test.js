@@ -11,7 +11,7 @@ const scenarios = [
   'canvas-create-destroy',
   'canvas-put-image-data-persistent',
   'canvas-put-image-data-flush',
-  'frame-cancel-no-copy-sync565'
+  'frame-cancel-no-copy'
 ];
 const fields = ['arena', 'uordblks', 'fordblks', 'keepcost', 'VmRSS_kB', 'RssAnon_kB'];
 
