@@ -90,6 +90,16 @@ function makePng() {
 async function main() {
   assert.equal(typeof global.gc, 'function', 'run this scenario with --expose-gc');
   const before = snapshot();
+  let zeroDimensionProbe = createCanvas(WIDTH, HEIGHT);
+  zeroDimensionProbe.width = 0;
+  const afterWidthZero = { width: zeroDimensionProbe.width, height: zeroDimensionProbe.height };
+  zeroDimensionProbe.height = 0;
+  const afterHeightZero = { width: zeroDimensionProbe.width, height: zeroDimensionProbe.height };
+  assert.deepEqual(afterWidthZero, { width: 350, height: HEIGHT });
+  assert.deepEqual(afterHeightZero, { width: 350, height: 150 });
+  assert.equal(typeof zeroDimensionProbe.dispose, 'undefined');
+  zeroDimensionProbe = null;
+  await collect(2);
   const host = new Host(
     {
       manifest: { id: 'test.s31-native-ownership', permissions: [], memory: { heap: 600000 } },
@@ -218,6 +228,7 @@ async function main() {
   process.stdout.write(JSON.stringify({
     scenario: 'native-canvas-ownership-audit',
     canvasPackageVersion: require('../package.json').dependencies['@napi-rs/canvas'],
+    zeroDimensionSetter: { afterWidthZero, afterHeightZero, disposeMethod: false },
     gcAvailable: typeof global.gc === 'function',
     trackedCanvasCount: records.length,
     trackedRoles: records.reduce((counts, item) => {
