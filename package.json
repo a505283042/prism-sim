@@ -12,7 +12,8 @@
     "test:gfx-diagnostics": "node --expose-gc --test test/gfx-native-memory-diagnostics.test.js",
     "test:gfx-ownership": "node --expose-gc --test test/gfx-native-ownership.test.js",
     "test:gfx-attribution": "node --test test/gfx-native-allocation-attribution.test.js",
-    "test:gfx-release": "node --test test/gfx-native-backing-store-release.test.js"
+    "test:gfx-release": "node --test test/gfx-native-backing-store-release.test.js",
+    "test:s31-acceptance": "node --expose-gc test/s31-acceptance.js"
   },
   "engines": {
     "node": ">=22"
