@@ -166,7 +166,7 @@ GitHub Actions：Ubuntu 24.04、Node.js 22.20.0、@napi-rs/canvas 0.1.100。
 
 MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显示 1.0 GiB，process peak RSS 约 117.2 MiB。该统计属于 mimalloc heap / address-space 记账，不是 Skia C++ calloc 的分配量，也不能把 1.0 GiB 解释成 1.0 GiB 实际驻留内存。
 
-### 13 个隔离场景
+### 12 个 ABI-valid 隔离场景
 
 GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景。所有场景都启用 \`--expose-gc\`，在 GC 前后等待事件循环；13/13 通过。每个场景的 Canvas / Context wrapper 均全部 Finalization，最终 WeakRef alive 均为 0。
 
@@ -183,7 +183,6 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 | canvas-put-image-data-flush | 30 | +1.63 | 每次写入后 flush / consolidate，保持平台 |
 | frame-cancel-no-copy | 30 | +4.13 | 不启用 RGB565 syncIn |
 | frame-cancel-copy | 30 | +8.00 | 普通 Canvas copy 路径 |
-| frame-cancel-no-copy-sync565 | 30 | +27.61 | flags=1 跳过 source drawImage flush，source PageRecorder layers 持续累积 |
 | frame-cancel-copy-sync565 | 30 | +8.33 | flags=0 的 source drawImage flush 将 layers 控制在有界范围 |
 | frame-commit-copy-present | 20 | +9.63 | Commit / present 的固定 warm-up 后进入平台 |
 | frame-commit-copy-present-sync565 | 20 | +15.66 | 加入 RGB565 syncIn / syncOut 后进入平台 |
@@ -193,10 +192,11 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 - 持久 Canvas 连续 30 次 putImageData、没有 flush：RSS 增加约 21.80 MiB，接近每次 460×460 RGBA snapshot 的大小。
 - 同样的 putImageData 每次后执行 toBuffer（触发 Context::flush / PageRecorder consolidation）：RSS 只增加约 1.63 MiB。
 - S31 Frame Begin 的实际顺序是：创建 draft → flags 不含 1 时将 committed Canvas drawImage 到 draft → 调用 \`host.syncIn(s)\`。注意 \`syncIn\` 接收的是原始 committed surface \`s\`，不是 draft。
-- 因此 flags=1 时跳过 source drawImage flush，但 \`syncIn(s)\` 仍对同一个 committed Canvas 调用 from565 / putImageData。连续 Begin/Cancel 会在这个持久 Context 的 PageRecorder 中积累 layers；这解释了 frame-cancel-no-copy-sync565 的线性增长。
-- flags=0 时，下一帧 Begin 的 drawImage 会先 flush committed source Context，再执行本帧 syncIn(s)，所以历史 layers 会被合并，增长保持有界。
+- \`aster_surface_create()\` 只会在“flags 含 1 且 surface 尺寸等于 profile 全屏尺寸”时授予 no-copy flag；该分支的 \`aster_surface_acquire()\` 不分配 RGB565 ptr，因此 \`syncIn(s)\` 是 no-op。
+- 普通 APP-owned surface 的有效组合是 flags=0；若 acquire 成功则获得非零 RGB565 ptr。此时 Frame Begin 先 drawImage committed Canvas（flush source Context），再执行 syncIn(s)；下一帧 drawImage 会合并上一帧留下的 PageRecorder layer，增长保持有界。
+- 之前的 \`frame-cancel-no-copy-sync565\` 测试曾手工构造 flags=1 且 ptr 非零的组合；该组合无法通过当前 ABI 的 create/acquire 路径产生，现已从 ABI-valid 场景矩阵移除。它的 +27.61 MiB 结果不代表真实 S31 profile 行为。
 
-这不仅是“每帧 draft 创建/销毁”的差异，而是 flags=1 路径没有 flush 持久 committed surface 上的 RGB565 syncIn 写入。后续若产品实际会组合使用 flags=1 与非零 surface ptr，需要将此行为作为单独的运行时风险处理；本阶段不修改生产逻辑。
+因此，真实 S31 full-panel no-copy 路径不会执行 RGB565 syncIn；真实 APP-owned RGB565 路径则有 source drawImage flush。独立的 persistent \`putImageData()\` 无 flush 场景仍证明 PageRecorder 在缺少 flush 的通用 Canvas 用法下会累积 snapshots，但不能将其误判为当前 S31 no-copy surface 的实际行为。
 
 ### 对此前 200 次压力结果的重新判读
 
@@ -240,14 +240,14 @@ GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景�
 
 ### Run #102 实测数据
 
-GitHub Actions Run #102：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通过；所有四个场景 Canvas / Context WeakRef 均为 0。
+GitHub Actions Run #109：Ubuntu 24.04、Node.js 22.20.0。专项测试 6/6 通过；所有四个场景 Canvas / Context WeakRef 均为 0。
 
-| 场景 | GLIBC uordblks before | after GC | after GC 的 fordblks | malloc_trim 释放 RSS |
+| 场景 | GLIBC uordblks before (bytes) | after GC (bytes) | after GC 的 fordblks (bytes) | malloc_trim 释放 RSS |
 |---|---:|---:|---:|---:|
-| canvas-create-destroy | 2.846 MB | 2.851 MB | 10.363 MB | 8.47 MiB |
-| canvas-put-image-data-persistent | 2.848 MB | 2.842 MB | 27.346 MB | 24.60 MiB |
-| canvas-put-image-data-flush | 2.851 MB | 2.842 MB | 4.575 MB | 2.89 MiB |
-| frame-cancel-no-copy-sync565 | 2.845 MB | 2.844 MB | 32.816 MB | 28.74 MiB |
+| canvas-create-destroy | 2,848,784 | 2,859,168 | 10,329,952 | 8.47 MiB |
+| canvas-put-image-data-persistent | 2,853,696 | 2,846,240 | 27,300,320 | 24.57 MiB |
+| canvas-put-image-data-flush | 2,849,408 | 2,846,448 | 5,243,152 | 3.57 MiB |
+| frame-cancel-no-copy（flags=1、ptr=0） | 2,845,456 | 2,849,232 | 6,170,160 | 4.41 MiB |
 
 四种场景的 \`malloc_trim(0)\` 返回值均为 1。
 
@@ -274,7 +274,7 @@ Run #102：
 
 ### 下一步
 
-0c.3.5.4.1 的分配来源归因与 0c.3.5.4.2 的 backing-store / GLIBC release 验证均已完成。下一步 0c.3.5.4.3 不再重复追查已确认的 GLIBC free-arena retention，而是核对 S31 设备 profile 中实际使用的 surface flags / ptr 组合、Skia cache purge 与 allocator trim 的边界，并检查 trim 后仍无法解释的残留。随后再做 0c.3.5.4.4 长循环稳定性验证。
+0c.3.5.4.1 的分配来源归因与 0c.3.5.4.2 的 backing-store / GLIBC release 验证均已完成。S31 surface flags / ptr 合法组合也已由 ABI 源码和新增测试确认：flags=1 full-panel no-copy 必然 ptr=0；flags=0 APP-owned surface 才能 acquire RGB565 ptr。下一步 0c.3.5.4.3 聚焦 trim 后仍无法解释的残留与 Skia cache / GLIBC arena 边界，随后再做 0c.3.5.4.4 长循环稳定性验证。
 
 ## 本阶段边界与验收
 
@@ -287,7 +287,7 @@ Run #102：
 
 验收需要：
 
-- 十三种场景都在独立进程完成；
+- 十二种 ABI-valid 场景都在独立进程完成；
 - 所有跟踪 Canvas / Context wrapper 在最终 GC 后均不可达；
 - 输出真实 native binary 与 ELF allocator 证据（Linux CI）；
 - 输出按场景分组的 memory / smaps 样本；
