@@ -150,7 +150,7 @@ Skia 的 SkMemory_malloc.cpp 使用标准 C allocator。实际打包的 Linux .n
 
 称为零尺寸释放。上游 setter 将这两个值分别转换为 350 和 150，并通过新建 Context 替换旧 Context。它会缩小 backing store 并使旧 Context 进入析构路径，但新 Canvas 仍有 350×150 Surface。
 
-## CI 实测结果（2026-12-05，Run #85）
+## CI 实测结果（2026-12-05，Run #86）
 
 GitHub Actions：Ubuntu 24.04、Node.js 22.20.0、@napi-rs/canvas 0.1.100。
 
@@ -164,37 +164,39 @@ GitHub Actions：Ubuntu 24.04、Node.js 22.20.0、@napi-rs/canvas 0.1.100。
 
 **本次 Ubuntu native binary 的 Skia C allocator 符号解析到 GLIBC malloc family。** mimalloc 仍作为 Rust GlobalAlloc 使用，但不是该二进制 Skia raster pixel backing store 的直接分配器证据。
 
-MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显示 1.0 GiB，process peak RSS 约 119.5 MiB。该统计属于 mimalloc heap / address-space 记账，不是 Skia C++ calloc 的分配量，也不能把 1.0 GiB 解释成 1.0 GiB 实际驻留内存。
+MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显示 1.0 GiB，process peak RSS 约 117.2 MiB。该统计属于 mimalloc heap / address-space 记账，不是 Skia C++ calloc 的分配量，也不能把 1.0 GiB 解释成 1.0 GiB 实际驻留内存。
 
 ### 13 个隔离场景
 
-所有场景均在独立 Node 子进程中启用 --expose-gc，并在 GC 前后等待事件循环。13/13 场景通过；每个场景的 Canvas 和 Context wrapper 均全部 Finalization，最终 WeakRef alive 均为 0。
+GitHub Actions Run #86 的完整测试套件执行了 13 个独立分配场景。所有场景都启用 \`--expose-gc\`，在 GC 前后等待事件循环；13/13 通过。每个场景的 Canvas / Context wrapper 均全部 Finalization，最终 WeakRef alive 均为 0。
 
-下表 RSS delta 是 afterWarmup 到 afterGc 的变化，单位 MiB，属于该 CI runner 的观测值，不是跨平台性能指标。
+下表 RSS delta 是 afterWarmup 到 afterGc 的变化，单位 MiB。它是 Ubuntu 24.04 / Node 22.20.0 runner 的单次观测值，不是跨平台性能指标。
 
 | 场景 | 循环 | RSS delta | 观察 |
 |---|---:|---:|---|
-| canvas-fill-rect | 80 | +13.0 | 约 20 次后进入平台 |
-| canvas-draw-image | 60 | +15.4 | 约 20 次后进入平台 |
-| canvas-draw-image-encode | 30 | +7.3 | 前 5 次后进入平台 |
-| canvas-get-image-data | 30 | +0.7 | RecordingSurface 一次性建立后复用 |
-| canvas-put-image-data-persistent | 30 | +24.3 | 每 5 次约增加 4 MiB，持续线性增长 |
-| canvas-put-image-data-flush | 30 | +0.8 | 每次写入后 flush / consolidate，保持平台 |
-| frame-cancel-no-copy | 30 | +3.9 | 无 RGB565 syncIn |
-| frame-cancel-copy | 30 | +7.9 | 无 RGB565 syncIn |
-| frame-cancel-no-copy-sync565 | 30 | +27.7 | flags=1 跳过 drawImage flush，putImageData layers 持续累积 |
-| frame-cancel-copy-sync565 | 30 | +8.8 | flags=0 的 source drawImage flush 将 layers 控制在有界范围 |
-| frame-commit-copy-present | 20 | +10.5 | Commit / present 的固定 warm-up 后进入平台 |
-| frame-commit-copy-present-sync565 | 20 | +11.0 | 加入 RGB565 syncIn / syncOut 后仍进入平台 |
+| canvas-create-destroy | 80 | +8.75 | Canvas / Context 全部 finalization 后 RSS 仍保留 |
+| canvas-fill-rect | 80 | +12.30 | 约 20 次后进入平台 |
+| canvas-draw-image | 60 | +16.08 | 约 20 次后进入平台 |
+| canvas-draw-image-encode | 30 | +7.38 | 前 5 次后进入平台 |
+| canvas-get-image-data | 30 | +0.71 | RecordingSurface 建立后复用 |
+| canvas-put-image-data-persistent | 30 | +21.80 | 每 5 次约增加 4 MiB，持续线性增长 |
+| canvas-put-image-data-flush | 30 | +1.63 | 每次写入后 flush / consolidate，保持平台 |
+| frame-cancel-no-copy | 30 | +4.13 | 不启用 RGB565 syncIn |
+| frame-cancel-copy | 30 | +8.00 | 普通 Canvas copy 路径 |
+| frame-cancel-no-copy-sync565 | 30 | +27.61 | flags=1 跳过 source drawImage flush，source PageRecorder layers 持续累积 |
+| frame-cancel-copy-sync565 | 30 | +8.33 | flags=0 的 source drawImage flush 将 layers 控制在有界范围 |
+| frame-commit-copy-present | 20 | +9.63 | Commit / present 的固定 warm-up 后进入平台 |
+| frame-commit-copy-present-sync565 | 20 | +15.66 | 加入 RGB565 syncIn / syncOut 后进入平台 |
 
 最有价值的对照是：
 
-- 持久 Canvas 连续 30 次 putImageData、没有 flush：RSS 增加约 24.3 MiB，接近每次 460×460 RGBA snapshot 的大小。
-- 同样的 putImageData 每次后执行 toBuffer（触发 Context::flush / PageRecorder consolidation）：RSS 只增加约 0.8 MiB。
-- S31 flags=1 且启用 RGB565 syncIn 时，Frame Begin 跳过 source drawImage，因此没有这条 flush；连续 Cancel 会留下不断增加的 PageRecorder layers。
-- 普通 flags=0 路径先 drawImage committed Canvas，CanvasElement.drawImage 会 flush source Context；随后 syncIn 新增的 layer 会在下一帧被合并，因此 30 次后进入平台。
+- 持久 Canvas 连续 30 次 putImageData、没有 flush：RSS 增加约 21.80 MiB，接近每次 460×460 RGBA snapshot 的大小。
+- 同样的 putImageData 每次后执行 toBuffer（触发 Context::flush / PageRecorder consolidation）：RSS 只增加约 1.63 MiB。
+- S31 Frame Begin 的实际顺序是：创建 draft → flags 不含 1 时将 committed Canvas drawImage 到 draft → 调用 \`host.syncIn(s)\`。注意 \`syncIn\` 接收的是原始 committed surface \`s\`，不是 draft。
+- 因此 flags=1 时跳过 source drawImage flush，但 \`syncIn(s)\` 仍对同一个 committed Canvas 调用 from565 / putImageData。连续 Begin/Cancel 会在这个持久 Context 的 PageRecorder 中积累 layers；这解释了 frame-cancel-no-copy-sync565 的线性增长。
+- flags=0 时，下一帧 Begin 的 drawImage 会先 flush committed source Context，再执行本帧 syncIn(s)，所以历史 layers 会被合并，增长保持有界。
 
-这确认了 PageRecorder 的真实保留机制，并证明普通 flags=0 的模拟器帧路径与 flags=1 no-copy 路径不能混为一谈。
+这不仅是“每帧 draft 创建/销毁”的差异，而是 flags=1 路径没有 flush 持久 committed surface 上的 RGB565 syncIn 写入。后续若产品实际会组合使用 flags=1 与非零 surface ptr，需要将此行为作为单独的运行时风险处理；本阶段不修改生产逻辑。
 
 ### 对此前 200 次压力结果的重新判读
 
@@ -202,14 +204,14 @@ MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显
 
 | 模式 | RSS before | afterWarmup | afterStress | External before → afterStress |
 |---|---:|---:|---:|---:|
-| npm test（无显式 GC） | 83.0 MiB | 147.3 MiB | 219.7 MiB | 3.13 → 10.40 MiB |
-| npm run test:gfx-memory（显式 GC） | 84.4 MiB | 104.0 MiB | 119.0 MiB | 3.13 → 3.13 MiB |
+| npm test（无显式 GC） | 83.25 MiB | 124.29 MiB | 227.16 MiB | 3.13 → 10.40 MiB |
+| npm run test:gfx-memory（显式 GC） | 83.61 MiB | 103.36 MiB | 119.76 MiB | 3.13 → 3.13 MiB |
 
 两种模式都执行 200 次 Frame Cancel / Commit，eventLoopYields=57。无 yield 的旧版本曾观察到约 717 MiB。
 
 显式 GC 版本仍比启动基线高约 34.6 MiB RSS，但 External 在压力结束后回到基线；普通 npm test 因未启用显式 GC，External 也明显累积。这说明 finalizer / GC 时序对旧压力结果影响很大。剩余 RSS 不能直接认定为泄漏，仍需继续区分 GLIBC allocator arena retention、Skia 缓存和真实未释放对象。
 
-这也解释了为什么本阶段的隔离实验必须在独立子进程中使用 --expose-gc，并等待 FinalizationRegistry 完成。强制 GC 后，普通 flags=0 帧路径在几十次循环内进入平台；没有复现持续按帧线性增长。
+这也解释了为什么本阶段的隔离实验必须在独立子进程中使用 --expose-gc，并等待 FinalizationRegistry 完成。Run #86 中显式 GC 专项测试 2/2 通过，完整套件 138 passed、0 failed、18 skipped。强制 GC 后，普通 flags=0 帧路径在几十次循环内进入平台；没有复现持续按帧线性增长。
 
 ### 本阶段归因结论
 
@@ -231,7 +233,7 @@ MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显
 
 验收需要：
 
-- 七种场景都在独立进程完成；
+- 十三种场景都在独立进程完成；
 - 所有跟踪 Canvas / Context wrapper 在最终 GC 后均不可达；
 - 输出真实 native binary 与 ELF allocator 证据（Linux CI）；
 - 输出按场景分组的 memory / smaps 样本；
