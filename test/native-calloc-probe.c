@@ -10,7 +10,6 @@
 #include <stdlib.h>
 
 extern void *__libc_calloc(size_t, size_t);
-extern void *__libc_realloc(void *, size_t);
 extern void __libc_free(void *);
 
 #define TABLE_CAPACITY 16384u
@@ -30,7 +29,6 @@ struct entry {
 static struct entry entries[TABLE_CAPACITY];
 static pthread_mutex_t table_mutex = PTHREAD_MUTEX_INITIALIZER;
 static void *(*next_calloc)(size_t, size_t);
-static void *(*next_realloc)(void *, size_t);
 static void (*next_free)(void *);
 static __thread int resolving;
 
@@ -57,10 +55,9 @@ static size_t pointer_hash(void *pointer) {
 }
 
 static void resolve_symbols(void) {
-  if (resolving || (next_calloc && next_realloc && next_free)) return;
+  if (resolving || (next_calloc && next_free)) return;
   resolving = 1;
   if (!next_calloc) next_calloc = dlsym(RTLD_NEXT, "calloc");
-  if (!next_realloc) next_realloc = dlsym(RTLD_NEXT, "realloc");
   if (!next_free) next_free = dlsym(RTLD_NEXT, "free");
   resolving = 0;
 }
@@ -141,23 +138,6 @@ void free(void *pointer) {
   remove_allocation(pointer);
   if (next_free) next_free(pointer);
   else __libc_free(pointer);
-}
-
-void *realloc(void *pointer, size_t size) {
-  if (resolving) return __libc_realloc(pointer, size);
-  if (!next_realloc) resolve_symbols();
-  int old_index = remove_allocation(pointer);
-  void *replacement = next_realloc ? next_realloc(pointer, size) : __libc_realloc(pointer, size);
-  if (!replacement && pointer && old_index >= 0) {
-    record_allocation(pointer, target_sizes[old_index]);
-    pthread_mutex_lock(&table_mutex);
-    if (allocations[old_index]) allocations[old_index]--;
-    if (releases[old_index]) releases[old_index]--;
-    pthread_mutex_unlock(&table_mutex);
-    return NULL;
-  }
-  if (replacement && size) record_allocation(replacement, size);
-  return replacement;
 }
 
 static size_t append_text(char *buffer, size_t offset, const char *text) {
