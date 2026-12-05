@@ -10,6 +10,9 @@ const { spawnSync } = require('node:child_process');
 const v8 = require('node:v8');
 const { Host } = require('../src/host');
 const { createCanvas, clearAllCache } = require('@napi-rs/canvas');
+const glibcProbe = process.env.ASTER_GLIBC_PROBE_ADDON
+  ? require(process.env.ASTER_GLIBC_PROBE_ADDON)
+  : null;
 
 const WIDTH = 460;
 const HEIGHT = 460;
@@ -216,6 +219,7 @@ function makeHost(flags, useWasmPixels = false) {
 async function runScenario(name) {
   assertGc();
   const nativeBinary = nativeBinaryReport();
+  const allocatorBefore = glibcProbe ? glibcProbe.snapshot() : null;
   let source = null;
   let persistent = null;
   let imageData = null;
@@ -341,9 +345,13 @@ async function runScenario(name) {
 
   await collect(12);
   const afterGc = snapshot();
+  const allocatorAfterGc = glibcProbe ? glibcProbe.snapshot() : null;
   clearAllCache();
   await collect(8);
   const afterCachePurge = snapshot();
+  const allocatorAfterCachePurge = glibcProbe ? glibcProbe.snapshot() : null;
+  const allocatorAfterTrim = glibcProbe ? glibcProbe.trim() : null;
+  const afterTrim = glibcProbe ? snapshot() : null;
 
   // Dereference only after the last GC round; deref() itself pins a target
   // until the current JavaScript job completes.
@@ -365,7 +373,13 @@ async function runScenario(name) {
     trackedCanvasCount: tracked.length,
     finalized,
     alive,
-    memory: { before, afterWarmup, samples, afterGc, afterCachePurge },
+    memory: { before, afterWarmup, samples, afterGc, afterCachePurge, afterTrim },
+    allocator: glibcProbe ? {
+      before: allocatorBefore,
+      afterGc: allocatorAfterGc,
+      afterCachePurge: allocatorAfterCachePurge,
+      afterTrim: allocatorAfterTrim
+    } : null,
     nativeBinary,
     mimallocStatsRequested: process.env.MIMALLOC_SHOW_STATS === '1'
   };
