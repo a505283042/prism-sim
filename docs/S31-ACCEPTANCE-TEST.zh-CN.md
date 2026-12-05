@@ -53,13 +53,17 @@ RSS / External Memory 只记录，不把 RSS 必须立即下降作为断言，�
 
 SDK 仓库新增 \`apps/s31-gfx-acceptance\`。APP 请求 panel-canvas hint，但按当前固件契约必须取得普通 Guest RGB565 buffer；随后执行 1,000 次 Frame 事务，500 次 Commit、500 次 Cancel，每 100 次输出进度。
 
-在 prism-sdk 仓库构建：
+在 prism-sdk 仓库的 \`work/s31-gfx-acceptance\` 分支执行：
 
-    python tools/build.py apps/s31-gfx-acceptance --target riscv --hardware fakepod-s31 --aot
+    python tools/s31_gfx_acceptance.py prepare --out artifacts/s31-gfx-acceptance/run-01
 
-将生成的 \`aster.s31.gfx.acceptance.ast\` 安装并运行。使用实际设备端口替换 \`COMx\`：
+这一步构建 RISC-V AOT APP、复制 package、记录 SHA-256，并生成尚未宣称真机通过的准备报告。然后先执行 \`aster ui mem\` 记录测试前的 Internal / PSRAM 数据，再使用实际设备端口替换 \`COMx\`：
 
-    python tools/deploy.py dist/riscv/fakepod-s31/aster.s31.gfx.acceptance.ast --target riscv --port COMx --console COMx --run
+    python tools/s31_gfx_acceptance.py deploy --run-dir artifacts/s31-gfx-acceptance/run-01 --port COMx --console COMx
+
+APP 结束后再次执行 \`aster ui mem\`。最后将两次读数和人工视觉结果写回报告，例如：
+
+    python tools/s31_gfx_acceptance.py report --run-dir artifacts/s31-gfx-acceptance/run-01 --psram-free-before N --psram-free-after N --psram-largest-before N --psram-largest-after N --internal-free-before N --internal-free-after N --internal-largest-before N --internal-largest-after N --memory-result PASS --visual-result PASS
 
 成功日志应包含：
 
