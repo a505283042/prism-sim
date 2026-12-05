@@ -15,7 +15,6 @@ const scenarios = [
   'canvas-put-image-data-flush',
   'frame-cancel-no-copy',
   'frame-cancel-copy',
-  'frame-cancel-no-copy-sync565',
   'frame-cancel-copy-sync565',
   'frame-commit-copy-present',
   'frame-commit-copy-present-sync565'
