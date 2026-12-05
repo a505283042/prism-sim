@@ -166,6 +166,66 @@ test('optional frame clip is private, bounded, reset on begin, and QUERY epoch s
   assert.equal(f.control(2, next), -1);
 });
 
+
+test('S31 accepts a 460x460 atomic frame within its explicit transaction budget', () => {
+  const host = new Host(
+    {
+      manifest: { id: 'test.s31frame', permissions: [], memory: { heap: 600000 } },
+      assets: new Map()
+    },
+    { profile: 'fakepod-s31' }
+  );
+  host.memory = new WebAssembly.Memory({ initial: 10 });
+  host.heap = 600000;
+  const h = host.add(
+    'surface',
+    { w: 460, h: 460, ptr: 8192, flags: 0, canvas: createCanvas(460, 460) },
+    0x02000000
+  );
+  const api = host.imports();
+  const control = (action, id = 0) => {
+    [24, 1, action, id, 0, 0].forEach((v, i) => host.u32(64 + i * 4, v));
+    return api.aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0);
+  };
+
+  assert.equal(control(0), 0);
+  assert.equal(control(1), 0);
+  const id = host.u32(76);
+  [0, 0x07e0, 0, 0, 0, 0].forEach((v, i) => host.u32(256 + i * 4, v));
+  assert.equal(api.aster_gfx_exec(h, 256, 1, 0, 0, id, MAGIC, 0, 0), 1);
+  assert.equal(control(2, id), 0);
+  assert.equal(host.presentCount, 1);
+  assert.deepEqual(
+    [...host.screen.getContext('2d').getImageData(0, 0, 1, 1).data.slice(0, 3)],
+    [0, 255, 0]
+  );
+  host.stop();
+});
+
+test('S31 rejects a frame exceeding its profile pixel and byte budgets before allocation', () => {
+  const host = new Host(
+    {
+      manifest: { id: 'test.s31frame-over-budget', permissions: [], memory: { heap: 600000 } },
+      assets: new Map()
+    },
+    { profile: 'fakepod-s31' }
+  );
+  host.memory = new WebAssembly.Memory({ initial: 10 });
+  host.heap = 600000;
+  const h = host.add(
+    'surface',
+    { w: 461, h: 460, ptr: 8192, flags: 0, canvas: createCanvas(461, 460) },
+    0x02000000
+  );
+  [24, 1, 1, 0, 0, 0].forEach((v, i) => host.u32(64 + i * 4, v));
+  assert.equal(
+    host.imports().aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0),
+    -1
+  );
+  assert.equal(host.gfxFrame, null);
+  host.stop();
+});
+
 test('P4 accepts 480 square private frames without increasing the portable limit', () => {
   for (const soc of ['esp32p4', 'esp32s3']) {
     const host = new Host(
