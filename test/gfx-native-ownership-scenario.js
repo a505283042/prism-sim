@@ -102,6 +102,11 @@ async function main() {
   assert.equal(typeof zeroDimensionProbe.dispose, 'undefined');
   zeroDimensionProbe = null;
   await collect(2);
+  let standaloneCanvas = trackedCanvasFactory(16, 16, 'standalone');
+  const standaloneRecord = latest('standalone');
+  await expectAlive(standaloneRecord, 'standalone Canvas is alive while locally referenced');
+  standaloneCanvas = null;
+  await expectCollected(standaloneRecord, 'standalone Canvas cycle is collectible without a Host');
   const host = new Host(
     {
       manifest: { id: 'test.s31-native-ownership', permissions: ['fs'], memory: { heap: 600000 } },
@@ -115,17 +120,11 @@ async function main() {
   const screen = latest('screen');
 
   function addSurface() {
-    return host.add(
-      'surface',
-      {
-        w: WIDTH,
-        h: HEIGHT,
-        ptr: 8192,
-        flags: 0,
-        canvas: host.createNativeCanvas(WIDTH, HEIGHT, 'surface')
-      },
-      0x02000000
-    );
+    const request = 128;
+    const output = 30000;
+    [24, 1, WIDTH, HEIGHT, 0x1002, 1].forEach((value, index) => host.u32(request + index * 4, value));
+    assert.equal(api.aster_surface_create(request, 24, output), 0, 'surface create failed');
+    return new DataView(host.memory.buffer).getUint32(output, true);
   }
 
   function control(handle, action, id = 0) {
