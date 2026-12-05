@@ -108,6 +108,31 @@ npm test
 - **Host.stop 后 screen 仍存活**：当前 Host.screen 是明确的强引用根；这不等于 Stop 后必然泄漏，但若 Host 实例会长期保留，就需要在后续生命周期设计中明确是否应释放 screen/camera。
 - **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应转向 native allocator / Skia surface / deferred recording 的原生层分析，而不是继续增加 JavaScript null 赋值。
 
+## 本阶段 CI 结果（2026-12-05）
+
+GitHub Actions 在 Node.js 22 / @napi-rs/canvas 0.1.100 下通过所有审计断言：
+
+- 跟踪 Canvas：15 个；对应 Context wrapper：15 个。
+- FinalizationRegistry：15 个 Canvas callback、15 个 Context callback 均已观察到。
+- Cancel：Draft Canvas/Context 均不可达；Surface 和 Screen 仍可达。
+- Commit：旧 Surface Canvas/Context 均不可达；提交后的 Draft Canvas 仍由 Surface 持有。
+- Surface destroy：活动 Draft 与已提交 Canvas 均不可达。
+- Surface flush：临时 Canvas/Context 均不可达。
+- Bitmap load/free：中间解码 Canvas 可回收；结果 Canvas 在 handle 存活时保留，free 后可回收。
+- Image probe/render：源 Canvas 与结果 Canvas 均可回收。
+- Host.stop：活动 Draft 与 handles 中的 Surface 可回收；Screen 仍由 Host.screen 持有。测试随后显式清空该字段，Screen/Context 即可回收。
+
+本次单进程审计的内存快照：
+
+| 指标 | 创建前 | 所有审计对象回收后 | Skia cache purge 后 |
+|---|---:|---:|---:|
+| RSS | 80.2 MiB | 87.6 MiB | 87.6 MiB |
+| HeapUsed | 6.57 MiB | 6.20 MiB | 6.20 MiB |
+| External | 2.04 MiB | 2.69 MiB | 2.69 MiB |
+| ArrayBuffers | 18.5 KiB | 18.4 KiB | 18.4 KiB |
+
+External 增量约 0.65 MiB，与测试创建的 10 页 WebAssembly.Memory（640 KiB）量级相符；不能将其直接归因于 Canvas。所有 Canvas/Context wrapper 均收到 FinalizationRegistry callback，但 RSS 在 clearAllCache() 后没有下降。这说明本次没有发现仍被 Host/Frame/Surface/Bitmap 强引用的 Canvas wrapper；RSS 保留问题需要继续从 mimalloc/Skia/native allocator 侧验证。本次小规模审计不能单独解释此前 200 次压力测试中的大幅 RSS 增长。
+
 ## 本阶段边界
 
 本阶段只验证对象所有权和可达性，不修改 discardGfxFrame()、Commit 或 Host.stop() 的正式释放策略；不把 RSS 下降设为单次测试硬性断言；不将 clearAllCache() 当作常规 APP 生命周期操作。
