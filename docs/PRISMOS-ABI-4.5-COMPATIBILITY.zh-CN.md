@@ -99,16 +99,22 @@ MemoryFS 和主机 `--state` 仅验证 APP sandbox API。它无法验证 S31 的
 
 ## 5. S31 460×460 profile 当前状态
 
-当前仓库 README 明确列出 P4C5 480×480、立创 S3 240×320 和自定义尺寸；CLI 仅提供 `--width/--height/--resolution`，并未定义 `fakepod-s31` 设备 profile。自定义 460×460 只更改画布尺寸，不能自动补齐：
-- board/soc/arch/feature flags；
-- S31 的逻辑显示尺寸、方向、刷新率及像素格式；
-- touch point count / coordinate mapping；
-- graphics staging budget；
-- CPFONT 资源；
-- Wi-Fi/BT/audio/player 的能力位；
-- PrismOS APP 启动约束和虚拟 SD 内容。
+P1.3.3.0c.3.2 已在 standalone WASM host 中建立 `fakepod-s31` profile，CLI 使用 `--profile fakepod-s31` 选择，默认画布 460×460。配置与未知值说明见 [FakePod S31 设备 Profile](FAKEPOD-S31-DEVICE-PROFILE.zh-CN.md)。
 
-**结论：S31 profile 尚未建立，460×460 不能标记为 S31 模拟支持。**
+当前已写入 profile 并可通过 ABI 查询：
+- platform=`esp-idf`、board=`fakepod-s31`、soc=`esp32-s31`、arch=3（RISC-V）。
+- N16R8 容量元数据：flash=16 MiB、external RAM=8 MiB。
+- 未确认的 CPU 频率、核心数、internal SRAM、DPI 维持 0，不用猜测值填充。
+- 显示尺寸 460×460、RGB565、nominal refresh=60 Hz；CO5300、QSPI 80 MHz、TE 59.86 Hz 仅作为模拟器 profile metadata，不属于 ABI display struct 字段。
+- Touch 以 2 点作为模拟输入 fixture，不宣称物理触控 IC 上限。PSRAM feature 仍关闭；容量元数据不代表主机有 PSRAM allocator。
+- 当前 GFX frame staging 仍为 153600 pixels；460×460（211600 pixels）完整 frame transaction 仍被拒绝，留待 0c.3.3 完成有依据的预算后调整。
+
+边界：
+- 此 profile 当前只接入 `src/cli.js` standalone WASM host。桌面 Python/Qt launcher 的 profile 是另一条启动路径，尚未接入 fakepod-s31。
+- `--resolution` / `--width` / `--height` 只覆盖画布尺寸，不改变 board/soc/arch/feature identity。
+- 不模拟 CO5300/QSPI/TE 实际电气行为、LCD DMA/PPA、PSRAM 物理分配或实时触摸时序。
+- CI 通过只代表主机测试通过，不代表 S31 固件构建或真机验收。
+
 
 ## 6. 建议执行顺序（0c.3 审计之后）
 
