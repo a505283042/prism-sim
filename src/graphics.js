@@ -33,7 +33,8 @@ function textFont(c, px) {
   c.font = `${snap(px)}px "Microsoft YaHei", "Segoe UI", sans-serif`;
   c.textBaseline = 'alphabetic';
 }
-function decodeImage(bytes, cw, ch) {
+function decodeImage(bytes, cw, ch, canvasFactory) {
+  const makeCanvas = canvasFactory || ((width, height) => createCanvas(width, height));
   let decoded;
   const dimensions = (w, h) => {
     if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
@@ -66,7 +67,7 @@ function decodeImage(bytes, cw, ch) {
     decoded.data = rgba;
   } else throw Error('Unsupported image (expected BMP/PNG/JPEG)');
   dimensions(decoded.width, decoded.height);
-  const image = createCanvas(decoded.width, decoded.height),
+  const image = makeCanvas(decoded.width, decoded.height, 'image-decode-source'),
     context = image.getContext('2d'),
     pixels = context.createImageData(decoded.width, decoded.height);
   pixels.data.set(decoded.data);
@@ -79,9 +80,10 @@ function decodeImage(bytes, cw, ch) {
   }
   context.putImageData(pixels, 0, 0);
   const scale = Math.min(1, cw ? cw / image.width : 1, ch ? ch / image.height : 1);
-  const canvas = createCanvas(
+  const canvas = makeCanvas(
     Math.max(1, Math.round(image.width * scale)),
-    Math.max(1, Math.round(image.height * scale))
+    Math.max(1, Math.round(image.height * scale)),
+    'image-decode-result'
   );
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
   return { canvas, width: image.width, height: image.height };
@@ -211,7 +213,8 @@ function frameControl(host, s, arena, len) {
     const frameBytes = s.w * s.h * 4;
     let draft;
     try {
-      const factory = host.options.gfxCanvasFactory || createCanvas;
+      const factory = host.options.gfxCanvasFactory ||
+        ((width, height) => host.createNativeCanvas(width, height, 'gfx-frame'));
       draft = { ...s, ptr: 0, canvas: factory(s.w, s.h) };
       if (!(s.flags & 1)) draft.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
     } catch {
