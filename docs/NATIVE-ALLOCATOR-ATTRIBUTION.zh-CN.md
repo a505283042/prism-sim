@@ -150,6 +150,67 @@ Skia 的 SkMemory_malloc.cpp 使用标准 C allocator。实际打包的 Linux .n
 
 称为零尺寸释放。上游 setter 将这两个值分别转换为 350 和 150，并通过新建 Context 替换旧 Context。它会缩小 backing store 并使旧 Context 进入析构路径，但新 Canvas 仍有 350×150 Surface。
 
+## CI 实测结果（2026-12-05，Run #85）
+
+GitHub Actions：Ubuntu 24.04、Node.js 22.20.0、@napi-rs/canvas 0.1.100。
+
+### Native binary / allocator 证据
+
+- 文件：skia.linux-x64-gnu.node
+- 大小：33,393,024 bytes
+- SHA-256：059a0873c1114a8a59195f6c4bc76eab9c4e928251003cd501b59bc8aaaf3fa0
+- ELF undefined symbols：calloc@GLIBC_2.2.5、free@GLIBC_2.2.5、malloc@GLIBC_2.2.5、realloc@GLIBC_2.2.5
+- ldd：依赖 libc.so.6；没有独立 mimalloc shared library。
+
+**本次 Ubuntu native binary 的 Skia C allocator 符号解析到 GLIBC malloc family。** mimalloc 仍作为 Rust GlobalAlloc 使用，但不是该二进制 Skia raster pixel backing store 的直接分配器证据。
+
+MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显示 1.0 GiB，process peak RSS 约 119.5 MiB。该统计属于 mimalloc heap / address-space 记账，不是 Skia C++ calloc 的分配量，也不能把 1.0 GiB 解释成 1.0 GiB 实际驻留内存。
+
+### 13 个隔离场景
+
+所有场景均在独立 Node 子进程中启用 --expose-gc，并在 GC 前后等待事件循环。13/13 场景通过；每个场景的 Canvas 和 Context wrapper 均全部 Finalization，最终 WeakRef alive 均为 0。
+
+下表 RSS delta 是 afterWarmup 到 afterGc 的变化，单位 MiB，属于该 CI runner 的观测值，不是跨平台性能指标。
+
+| 场景 | 循环 | RSS delta | 观察 |
+|---|---:|---:|---|
+| canvas-fill-rect | 80 | +13.0 | 约 20 次后进入平台 |
+| canvas-draw-image | 60 | +15.4 | 约 20 次后进入平台 |
+| canvas-draw-image-encode | 30 | +7.3 | 前 5 次后进入平台 |
+| canvas-get-image-data | 30 | +0.7 | RecordingSurface 一次性建立后复用 |
+| canvas-put-image-data-persistent | 30 | +24.3 | 每 5 次约增加 4 MiB，持续线性增长 |
+| canvas-put-image-data-flush | 30 | +0.8 | 每次写入后 flush / consolidate，保持平台 |
+| frame-cancel-no-copy | 30 | +3.9 | 无 RGB565 syncIn |
+| frame-cancel-copy | 30 | +7.9 | 无 RGB565 syncIn |
+| frame-cancel-no-copy-sync565 | 30 | +27.7 | flags=1 跳过 drawImage flush，putImageData layers 持续累积 |
+| frame-cancel-copy-sync565 | 30 | +8.8 | flags=0 的 source drawImage flush 将 layers 控制在有界范围 |
+| frame-commit-copy-present | 20 | +10.5 | Commit / present 的固定 warm-up 后进入平台 |
+| frame-commit-copy-present-sync565 | 20 | +11.0 | 加入 RGB565 syncIn / syncOut 后仍进入平台 |
+
+最有价值的对照是：
+
+- 持久 Canvas 连续 30 次 putImageData、没有 flush：RSS 增加约 24.3 MiB，接近每次 460×460 RGBA snapshot 的大小。
+- 同样的 putImageData 每次后执行 toBuffer（触发 Context::flush / PageRecorder consolidation）：RSS 只增加约 0.8 MiB。
+- S31 flags=1 且启用 RGB565 syncIn 时，Frame Begin 跳过 source drawImage，因此没有这条 flush；连续 Cancel 会留下不断增加的 PageRecorder layers。
+- 普通 flags=0 路径先 drawImage committed Canvas，CanvasElement.drawImage 会 flush source Context；随后 syncIn 新增的 layer 会在下一帧被合并，因此 30 次后进入平台。
+
+这确认了 PageRecorder 的真实保留机制，并证明普通 flags=0 的模拟器帧路径与 flags=1 no-copy 路径不能混为一谈。
+
+### 对此前 200 次压力结果的重新判读
+
+完整 npm test 的普通 Node 测试进程没有启用 --expose-gc。修正为每若干帧 yield 后，200 次压力测试 RSS 从约 83 MiB 增长到约 221 MiB（eventLoopYields=57，gcAvailable=false）；此前无 yield 的版本曾观察到约 717 MiB。
+
+这仍然是“没有显式 GC”的运行结果，不能与上面强制 GC、FinalizationRegistry 已完成的独立进程实验直接比较。新的隔离实验表明：在强制 GC 和 finalizer drain 后，普通 flags=0 帧路径在几十次循环内进入平台；它没有复现持续线性增长。
+
+### 本阶段归因结论
+
+1. Skia Raster pixel backing store 走 Skia PixelRef → sk_calloc_canfail → GLIBC calloc；释放路径为 PixelRef destructor → free。
+2. PageRecorder 的 putImageData 会复制像素并保留 SkPicture layer；getImageData 会使用持久 RecordingSurface。
+3. Context::flush 会回放并合并 layers；Canvas-to-Canvas drawImage 会先 flush source Context。
+4. 普通 S31 flags=0 路径有 source flush，因此本次强制 GC 测试中呈现有界 warm-up，而非持续按帧线性增长。
+5. flags=1 + RGB565 syncIn 是已确认的例外路径：跳过 drawImage flush 后，PageRecorder layers 会线性增加。是否在产品实际 APP / Surface 配置中使用该组合，需要后续确认。
+6. RSS 在 wrapper 全部 finalization 后仍高于 warm-up 基线；目前更像 GLIBC / Skia 分配释放后的 resident-page retention 或缓存，但尚未证明是哪一层。下一阶段需要 malloc_info / malloc_trim 与 PixelRef / RecordingSurface 的更窄实验。
+
 ## 本阶段边界与验收
 
 本阶段只建立可重复的分配归因数据，不修改：
