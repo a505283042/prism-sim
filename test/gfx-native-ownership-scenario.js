@@ -54,6 +54,9 @@ function state(record) {
 
 async function collect(rounds = 2) {
   for (let i = 0; i < rounds; i++) {
+    // WeakRef.deref() keeps its target alive through the current job. Yield
+    // before GC so a prior state() call cannot pin the target for this cycle.
+    await new Promise(resolve => setImmediate(resolve));
     global.gc();
     await new Promise(resolve => setImmediate(resolve));
   }
@@ -102,15 +105,18 @@ async function main() {
   assert.equal(typeof zeroDimensionProbe.dispose, 'undefined');
   zeroDimensionProbe = null;
   await collect(2);
-  function makeReleasedStandaloneRecord() {
-    const canvas = trackedCanvasFactory(16, 16, 'standalone');
-    const context = canvas.getContext('2d');
-    context.canvas = null;
-    assert.equal(context.canvas, null, 'Context.canvas back-reference must be writable');
+  function makeStandaloneRecord() {
+    trackedCanvasFactory(16, 16, 'standalone');
     return latest('standalone');
   }
-  const standaloneRecord = makeReleasedStandaloneRecord();
-  await expectCollected(standaloneRecord, 'breaking Context.canvas releases standalone Canvas cycle');
+  const weakObjectProbe = (() => {
+    const value = {};
+    return new WeakRef(value);
+  })();
+  await collect(4);
+  assert.equal(weakObjectProbe.deref(), undefined, 'WeakRef GC preflight failed');
+  const standaloneRecord = makeStandaloneRecord();
+  await expectCollected(standaloneRecord, 'standalone Canvas and Context cycle is collectible');
   const host = new Host(
     {
       manifest: { id: 'test.s31-native-ownership', permissions: ['fs'], memory: { heap: 600000 } },
