@@ -69,7 +69,7 @@ function collectIfAvailable() {
   }
 }
 
-test('S31 native Canvas memory stress keeps transaction accounting bounded over repeated lifecycle cycles', () => {
+test('S31 native Canvas memory stress keeps transaction accounting bounded over repeated lifecycle cycles', t => {
   const fixture = makeHost();
   const { host } = fixture;
   const before = memorySnapshot();
@@ -103,13 +103,12 @@ test('S31 native Canvas memory stress keeps transaction accounting bounded over 
 
   // RSS/native allocators may retain freed arenas, so this test records their
   // behavior rather than asserting that RSS must immediately fall after GC.
-  host.memoryStressReport = {
-    before,
-    afterWarmup,
-    afterStress,
+  t.diagnostic(JSON.stringify({
+    memory: { before, afterWarmup, afterStress },
     gcAvailable: typeof global.gc === 'function',
-    cycles: 200
-  };
+    cycles: 200,
+    frameBytes: FRAME_BYTES
+  }));
   assert.equal(host.metrics.gfxFrameActiveBytes, 0);
   host.stop();
 });
