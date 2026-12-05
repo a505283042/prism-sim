@@ -86,7 +86,11 @@ if (process.platform !== 'linux' || !process.report.getReport().header.glibcVers
       );
 
       assert.equal(result.error, undefined, result.error?.message);
-      assert.equal(result.status, 0, result.stderr || result.stdout);
+      assert.equal(
+        result.status,
+        0,
+        'child signal=' + result.signal + '\\n' + (result.stderr || '') + '\\n' + (result.stdout || '')
+      );
       const jsonLine = result.stdout.split(/\r?\n/).find(line => line.startsWith('{"scenario":'));
       assert.ok(jsonLine, 'scenario did not emit JSON: ' + result.stdout.slice(-2000));
       const report = JSON.parse(jsonLine);
