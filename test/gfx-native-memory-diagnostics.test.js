@@ -8,7 +8,11 @@ const scenarios = [
   { name: 'canvas-create-destroy', cycles: 100, frameCycles: 0 },
   { name: 'frame-cancel', cycles: 100, frameCycles: 100 },
   { name: 'frame-commit', cycles: 50, frameCycles: 50 },
-  { name: 'host-stop-recreate', cycles: 50, frameCycles: 50 }
+  { name: 'host-stop-recreate', cycles: 50, frameCycles: 50 },
+  { name: 'canvas-create-destroy-reset', cycles: 100, frameCycles: 0 },
+  { name: 'frame-cancel-reset', cycles: 100, frameCycles: 100 },
+  { name: 'frame-commit-reset', cycles: 50, frameCycles: 50 },
+  { name: 'host-stop-recreate-reset', cycles: 50, frameCycles: 50 }
 ];
 
 function runScenario(name) {
@@ -39,6 +43,7 @@ for (const scenario of scenarios) {
 
     t.diagnostic(JSON.stringify({
       scenario: report.scenario,
+      explicitRelease: report.explicitRelease,
       cycles: scenario.cycles,
       gcAvailable: report.gcAvailable,
       samples: report.samples,
