@@ -1,5 +1,8 @@
 'use strict';
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { Host } = require('../src/host');
 const { createCanvas, clearAllCache } = require('@napi-rs/canvas');
 
@@ -95,6 +98,9 @@ async function main() {
   const before = snapshot();
   const png = makePng();
   const assetPath = Buffer.from('/assets/fixture.png');
+  const cameraDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aster-canvas-owner-'));
+  const cameraPath = path.join(cameraDir, 'camera.png');
+  fs.writeFileSync(cameraPath, png);
   let zeroDimensionProbe = createCanvas(WIDTH, HEIGHT);
   zeroDimensionProbe.width = 0;
   const afterWidthZero = { width: zeroDimensionProbe.width, height: zeroDimensionProbe.height };
@@ -122,11 +128,16 @@ async function main() {
       manifest: { id: 'test.s31-native-ownership', permissions: ['fs'], memory: { heap: 600000 } },
       assets: new Map([['fixture.png', png]])
     },
-    { profile: 'fakepod-s31', canvasFactory: trackedCanvasFactory }
+    { profile: 'fakepod-s31', camera: cameraPath, canvasFactory: trackedCanvasFactory }
   );
+  fs.rmSync(cameraDir, { recursive: true, force: true });
   host.memory = new WebAssembly.Memory({ initial: 10 });
   host.heap = 600000;
   const api = host.imports();
+  const cameraSource = records.filter(item => item.role === 'image-decode-source').at(-1);
+  const cameraCanvas = records.filter(item => item.role === 'image-decode-result').at(-1);
+  await expectCollected(cameraSource, 'Camera decode releases source Canvas');
+  await expectAlive(cameraCanvas, 'Host.camera owns decoded camera Canvas');
   const screen = latest('screen');
 
   function addSurface() {
@@ -224,6 +235,12 @@ async function main() {
   await expectCollected(renderSource, 'Image render releases decode source Canvas');
   await expectCollected(renderCanvas, 'Image render releases decoded Canvas');
 
+  // Keep a second bitmap handle alive to verify Host.stop clears bitmap ownership too.
+  new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
+  assert.equal(api.aster_gfx_bmp_load(INPUT, assetPath.length, 4, 4, bitmapOut, bitmapOut + 4, bitmapOut + 8), 0);
+  const stopBitmapCanvas = latest('image-decode-result');
+  await expectAlive(stopBitmapCanvas, 'bitmap handle remains alive until Host.stop');
+
   // G. Host.stop releases handles and an active draft, but intentionally retains Host.screen.
   const stopHandle = addSurface();
   begin(stopHandle);
@@ -234,9 +251,13 @@ async function main() {
   host.stop();
   await expectCollected(stopDraft, 'Host.stop releases active draft');
   await expectCollected(stopSurface, 'Host.stop clears surface handles');
+  await expectCollected(stopBitmapCanvas, 'Host.stop clears bitmap handles');
+  await expectAlive(cameraCanvas, 'Host.stop leaves camera reachable through Host.camera');
   await expectAlive(screen, 'Host.stop leaves screen reachable through Host.screen');
 
-  // The audit explicitly drops the remaining Host root to prove screen finalization.
+  // The audit explicitly drops the remaining Host roots to prove finalization.
+  host.camera = null;
+  await expectCollected(cameraCanvas, 'Dropping Host.camera releases camera Canvas and context');
   host.screen = null;
   await expectCollected(screen, 'Dropping Host.screen releases screen Canvas and context');
 
