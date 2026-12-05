@@ -222,7 +222,7 @@ test('S31 rejects a frame exceeding its profile pixel and byte budgets before al
     host.imports().aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0),
     -1
   );
-  assert.equal(host.gfxFrame, null);
+  assert.equal(host.gfxFrame, undefined);
   host.stop();
 });
 
