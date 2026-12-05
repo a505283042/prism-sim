@@ -32,6 +32,7 @@ for (const scenario of scenarios) {
     const report = runScenario(scenario.name);
     assert.equal(report.scenario, scenario.name);
     assert.equal(report.gcAvailable, true);
+    assert.equal(report.eventLoopYieldBeforeAndAfterGc, true);
     assert.equal(report.samples.length >= 3, true);
     assert.equal(report.samples.at(-1).iteration, scenario.cycles);
 
@@ -43,7 +44,7 @@ for (const scenario of scenarios) {
 
     t.diagnostic(JSON.stringify({
       scenario: report.scenario,
-      explicitRelease: report.explicitRelease,
+      resizeToDefaults: report.resizeToDefaults,
       cycles: scenario.cycles,
       gcAvailable: report.gcAvailable,
       samples: report.samples,
