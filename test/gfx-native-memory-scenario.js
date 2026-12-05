@@ -56,19 +56,23 @@ function makeHost({ explicitRelease = false } = {}) {
   }
   function commit() {
     const oldCanvas = host.handles.get(handle).canvas;
+    const committedDraft = explicitRelease ? capturedDrafts.pop() : null;
     if (control(1) !== 0) throw Error('begin failed');
     const id = host.gfxFrame.id;
     [0, 0x001f, 0, 0, 0, 0].forEach((v, i) => host.u32(256 + i * 4, v));
     if (api.aster_gfx_exec(handle, 256, 1, 0, 0, id, MAGIC, 0, 0) !== 1)
       throw Error('batch failed');
     if (control(2, id) !== 0) throw Error('commit failed');
+    // The committed draft becomes the surface's owned canvas; do not reset it.
     if (explicitRelease) releaseCanvasStorage(oldCanvas);
   }
   function stop() {
     const surfaceCanvas = host.handles.get(handle)?.canvas;
+    const screenCanvas = host.screen;
     host.stop();
     if (explicitRelease) {
       releaseCanvasStorage(surfaceCanvas);
+      releaseCanvasStorage(screenCanvas);
       for (const canvas of capturedDrafts) releaseCanvasStorage(canvas);
       capturedDrafts.length = 0;
     }
