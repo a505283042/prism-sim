@@ -17,12 +17,14 @@ test('native Canvas ownership transfers and release paths are observable', t => 
   const report = JSON.parse(result.stdout);
   assert.equal(report.scenario, 'native-canvas-ownership-audit');
   assert.equal(report.canvasPackageVersion, '0.1.100');
+  assert.equal(report.weakRefPreflight, true);
   assert.deepEqual(report.zeroDimensionSetter, {
     afterWidthZero: { width: 350, height: 460 },
     afterHeightZero: { width: 350, height: 150 },
     disposeMethod: false
   });
   assert.ok(report.trackedCanvasCount >= 10);
+  assert.ok(report.trackedRoles.standalone >= 1);
   assert.ok(report.trackedRoles.screen >= 1);
   assert.ok(report.trackedRoles.surface >= 2);
   assert.ok(report.trackedRoles['gfx-frame'] >= 4);
@@ -30,6 +32,7 @@ test('native Canvas ownership transfers and release paths are observable', t => 
   assert.ok(report.trackedRoles['image-decode-result'] >= 3);
 
   const expectedStages = [
+    'standalone Canvas and Context cycle is collectible',
     'Cancel releases draft Canvas and context',
     'Commit releases replaced surface Canvas',
     'Commit transfers draft ownership to surface',
