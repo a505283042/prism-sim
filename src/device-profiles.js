@@ -61,9 +61,13 @@ const FAKEPOD_S31 = Object.freeze({
     qspiClockMHz: 80,
     teHz: 59.86
   },
-  // Deliberately retains the non-P4 safe frame budget until P1.3.3.0c.3
-  // defines and validates a dedicated 460x460 staging allocation policy.
-  graphics: { frameMaxPixels: 153600 }
+  // Simulator transaction budget: one committed RGBA canvas plus one private
+  // draft canvas (4 bytes/pixel each). This is a host-side guard, not a claim
+  // about physical S31 SRAM/PSRAM availability or DMA allocation.
+  graphics: {
+    frameMaxPixels: 460 * 460,
+    frameMaxTransactionBytes: 460 * 460 * 4 * 2
+  }
 });
 
 const PROFILES = Object.freeze({
