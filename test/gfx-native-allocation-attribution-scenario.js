@@ -147,7 +147,7 @@ async function collect(rounds = 3) {
   }
 }
 
-function makeHost(flags) {
+function makeHost(flags, useWasmPixels = false) {
   let host = new Host(
     {
       manifest: {
@@ -170,7 +170,7 @@ function makeHost(flags) {
   const surface = trackedCanvas(WIDTH, HEIGHT, 'surface').canvas;
   const handle = host.add(
     'surface',
-    { w: WIDTH, h: HEIGHT, ptr: 0, flags, canvas: surface },
+    { w: WIDTH, h: HEIGHT, ptr: useWasmPixels ? 8192 : 0, flags, canvas: surface },
     0x02000000
   );
   const api = host.imports();
@@ -264,10 +264,25 @@ async function runScenario(name) {
     sampleEvery = 5;
     fixture = makeHost(0);
     runOne = () => fixture.cancel();
+  } else if (name === 'frame-cancel-no-copy-sync565') {
+    cycles = 30;
+    sampleEvery = 5;
+    fixture = makeHost(1, true);
+    runOne = () => fixture.cancel();
+  } else if (name === 'frame-cancel-copy-sync565') {
+    cycles = 30;
+    sampleEvery = 5;
+    fixture = makeHost(0, true);
+    runOne = () => fixture.cancel();
   } else if (name === 'frame-commit-copy-present') {
     cycles = 20;
     sampleEvery = 5;
     fixture = makeHost(0);
+    runOne = () => fixture.commit();
+  } else if (name === 'frame-commit-copy-present-sync565') {
+    cycles = 20;
+    sampleEvery = 5;
+    fixture = makeHost(0, true);
     runOne = () => fixture.commit();
   } else {
     throw Error('Unknown allocation-attribution scenario: ' + name);
