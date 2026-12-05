@@ -61,7 +61,7 @@ function sampleSeries(run, count, step = 10) {
   return samples;
 }
 const scenario = process.argv[2];
-let report;
+let report;\nlet metrics = null;
 if (scenario === 'canvas-create-destroy') {
   report = sampleSeries(() => {
     let canvas = createCanvas(WIDTH, HEIGHT);
@@ -71,7 +71,7 @@ if (scenario === 'canvas-create-destroy') {
 } else if (scenario === 'frame-cancel') {
   const f = makeHost();
   report = sampleSeries(() => f.cancel(), 100, 10);
-  report.metrics = { ...f.host.metrics };
+  metrics = { ...f.host.metrics };
   f.host.stop();
 } else if (scenario === 'frame-commit') {
   const f = makeHost();
