@@ -12,6 +12,7 @@ const { performance } = require('node:perf_hooks');
 const { createCanvas, textFont, decodeImage, to565, from565, execGraphics } = require('./graphics');
 const { MemoryFS } = require('./memory-fs');
 const { validRelative } = require('./package');
+const { getDeviceProfile } = require('./device-profiles');
 // Public ABI triple is the reviewed contract, single-sourced from the snapshot;
 // the packed form feeds aster_system_get_abi_version (0x00MMmmPP).
 const compat = require('./sdk-compat.json');
@@ -66,20 +67,21 @@ function errno(e) {
 class Host {
   constructor(pkg, options = {}) {
     this.pkg = pkg;
-    this.options = options;
+    this.deviceProfile = options.deviceProfile || getDeviceProfile(options.profile || 'generic');
+    this.options = { ...options, deviceProfile: this.deviceProfile };
     this.manifest = pkg.manifest;
     this.firmwareFonts = options.firmwareFonts
       ? new (require('./firmware-fonts').FirmwareFonts)(options.firmwareFonts)
       : null;
-    this.maxTouchPoints = options.maxTouchPoints ?? 2;
+    this.maxTouchPoints = options.maxTouchPoints ?? this.deviceProfile.maxTouchPoints ?? 2;
     if (
       !Number.isInteger(this.maxTouchPoints) ||
       this.maxTouchPoints < 1 ||
       this.maxTouchPoints > 5
     )
       throw Error('maxTouchPoints must be 1..5');
-    this.width = options.width || 240;
-    this.height = options.height || 320;
+    this.width = options.width || this.deviceProfile.width || 240;
+    this.height = options.height || this.deviceProfile.height || 320;
     if (
       (this.manifest.orientation === 'landscape' && this.width < this.height) ||
       (this.manifest.orientation === 'portrait' && this.width > this.height)
@@ -115,7 +117,9 @@ class Host {
     this.gyro = options.gyro || [0, 0, 0];
     this.imuSample = null;
     this.imuSequence = 0;
-    this.features = new Set([0, 1, 2, 3, 9, 10, 11, 12, 14]);
+    this.features = new Set((this.deviceProfile.features || [
+      'display', 'touch', 'mouse', 'keyboard', 'accelerometer', 'gyroscope', 'filesystem', 'rtc', 'framebuffer'
+    ]).map(name => FEATURES[name]).filter(bit => bit !== undefined));
     if (options.wifi) this.features.add(7);
     if (options.network && options.clock)
       throw Error('Real networking is unavailable in deterministic replay');
@@ -366,8 +370,13 @@ class Host {
         this.output(p + 12, this.options.deviceProfile?.platform || 'simulator', 16, true);
         this.output(p + 28, this.options.deviceProfile?.board || 'aster.simulator', 40, true);
         this.output(p + 68, this.options.deviceProfile?.soc || 'portable-wasm', 24, true);
-        this.u32(p + 92, this.options.deviceProfile?.arch || 4);
-        this.u32(p + 100, 1);
+        const profile = this.deviceProfile;
+        this.u32(p + 92, profile.arch || 4);
+        this.u32(p + 96, profile.cpuFreqHz || 0);
+        this.u32(p + 100, profile.cpuCount || 1);
+        this.u32(p + 104, profile.ramInternal || 0);
+        this.u32(p + 108, profile.ramExternal || 0);
+        this.u32(p + 112, profile.flashSize || 0);
         let flags = 0n;
         for (const bit of this.features) flags |= 1n << BigInt(bit);
         this.bytes(p + 120, 8).writeBigUInt64LE(flags);
@@ -390,10 +399,19 @@ class Host {
       aster_display_get_info: (i, p, n) => {
         if (i) return -6;
         if (!this.struct(p, n, 56)) return -1;
-        [this.width, this.height, 9600, 0x1002].forEach((v, j) => this.u32(p + 8 + j * 4, v));
-        this.bytes(p + 24, 8).writeBigUInt64LE(1n << 2n);
-        this.u32(p + 32, 60);
-        this.u32(p + 36, this.width > this.height ? 1 : 0);
+        const display = this.deviceProfile.display || {};
+        [
+          this.width,
+          this.height,
+          display.dpiX100 ?? 9600,
+          display.nativeFormat ?? 0x1002
+        ].forEach((v, j) => this.u32(p + 8 + j * 4, v));
+        this.bytes(p + 24, 8).writeBigUInt64LE(display.supportedFormats ?? (1n << 2n));
+        this.u32(p + 32, display.refreshRate ?? 60);
+        this.u32(
+          p + 36,
+          display.orientation === 'landscape' || (!display.orientation && this.width > this.height) ? 1 : 0
+        );
         this.u32(p + 44, this.width);
         this.u32(p + 48, this.height);
         return 0;
