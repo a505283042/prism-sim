@@ -90,6 +90,8 @@ function makePng() {
 async function main() {
   assert.equal(typeof global.gc, 'function', 'run this scenario with --expose-gc');
   const before = snapshot();
+  const png = makePng();
+  const assetPath = Buffer.from('/assets/fixture.png');
   let zeroDimensionProbe = createCanvas(WIDTH, HEIGHT);
   zeroDimensionProbe.width = 0;
   const afterWidthZero = { width: zeroDimensionProbe.width, height: zeroDimensionProbe.height };
@@ -102,8 +104,8 @@ async function main() {
   await collect(2);
   const host = new Host(
     {
-      manifest: { id: 'test.s31-native-ownership', permissions: [], memory: { heap: 600000 } },
-      assets: new Map()
+      manifest: { id: 'test.s31-native-ownership', permissions: ['fs'], memory: { heap: 600000 } },
+      assets: new Map([['fixture.png', png]])
     },
     { profile: 'fakepod-s31', canvasFactory: trackedCanvasFactory }
   );
@@ -172,10 +174,9 @@ async function main() {
   await expectAlive(screen, 'surface destroy preserves screen');
 
   // D. Decode path: temporary source Canvas is released; bitmap output remains owned by its handle.
-  const png = makePng();
-  new Uint8Array(host.memory.buffer).set(png, INPUT);
+  new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
   const bitmapOut = OUTPUT;
-  assert.equal(api.aster_gfx_bmp_load(INPUT, png.length, 4, 4, bitmapOut, bitmapOut + 4, bitmapOut + 8), 0);
+  assert.equal(api.aster_gfx_bmp_load(INPUT, assetPath.length, 4, 4, bitmapOut, bitmapOut + 4, bitmapOut + 8), 0);
   const bitmapHandle = new DataView(host.memory.buffer).getUint32(bitmapOut, true);
   const bitmapSource = latest('image-decode-source');
   const bitmapCanvas = latest('image-decode-result');
@@ -185,21 +186,21 @@ async function main() {
   await expectCollected(bitmapCanvas, 'Bitmap free releases decoded Canvas');
 
   // E. Probe and render use temporary decode canvases and must retain neither after return.
-  new Uint8Array(host.memory.buffer).set(png, INPUT);
-  assert.equal(api.aster_img_probe(INPUT, png.length, OUTPUT, 88), 0, 'image probe failed');
+  new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
+  assert.equal(api.aster_img_probe(INPUT, assetPath.length, OUTPUT, 88), 0, 'image probe failed');
   const probeSource = records.filter(item => item.role === 'image-decode-source').at(-1);
   const probeCanvas = records.filter(item => item.role === 'image-decode-result').at(-1);
   await expectCollected(probeSource, 'Image probe releases decode source Canvas');
   await expectCollected(probeCanvas, 'Image probe releases decoded Canvas');
 
-  new Uint8Array(host.memory.buffer).set(png, INPUT);
+  new Uint8Array(host.memory.buffer).set(assetPath, INPUT);
   host.u32(OUTPUT, 40);
   host.u32(OUTPUT + 4, 1);
   host.u32(OUTPUT + 8, PIXELS);
   host.u32(OUTPUT + 12, 128);
   host.u32(OUTPUT + 16, 4);
   host.u32(OUTPUT + 20, 4);
-  assert.equal(api.aster_img_render(INPUT, png.length, OUTPUT, 40), 0, 'image render failed');
+  assert.equal(api.aster_img_render(INPUT, assetPath.length, OUTPUT, 40), 0, 'image render failed');
   const renderSource = records.filter(item => item.role === 'image-decode-source').at(-1);
   const renderCanvas = records.filter(item => item.role === 'image-decode-result').at(-1);
   await expectCollected(renderSource, 'Image render releases decode source Canvas');
