@@ -147,8 +147,10 @@ External 增量约 0.66 MiB，与测试创建的 10 页 WebAssembly.Memory（640
 - 13 个隔离场景均通过强制 GC 和 FinalizationRegistry drain；所有 Canvas / Context WeakRef 最终不可达。
 - 持久 Canvas 连续 `putImageData()` 且不 flush 会持续增加 PageRecorder layers；每次写入后 flush / consolidate 后，RSS 增长进入平台。
 - S31 flags=1 + 非零 surface ptr 路径会跳过 committed Canvas 的 drawImage flush，但 Begin 仍执行 `syncIn(s)`，在同一个 committed Context 上重复 `putImageData()`，导致 layers 累积。flags=0 路径通过下一帧 drawImage 对 source Context 执行 flush，增长保持有界。
-- 200 次显式 GC 压力测试的 External Memory 回到约 3.13 MiB；RSS 仍高于 warm-up 基线，需继续验证 GLIBC backing-store free 与 arena trim。
-- 以上结果记录在 [Native allocator attribution](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)。下一步为 0c.3.5.4.2：用 Linux GLIBC calloc/free interposer 直接核对 460×460 RGBA backing-store 分配/释放计数，并比较 `mallinfo2()` 与 `malloc_trim(0)` 前后 RSS。
+- 200 次显式 GC 压力测试的 External Memory 回到约 3.13 MiB；RSS 仍高于 warm-up 基线。
+- 0c.3.5.4.2 使用 N-API GLIBC probe 读取 `mallinfo2()` 并调用 `malloc_trim(0)`：四种场景的 `uordblks` 在所有 wrapper finalization 后均回到测试前约 ±9 KB，`fordblks` 显著增加；trim 后 RSS 下降约 2.89–28.74 MiB。`clearAllCache()` 对 RSS 几乎无影响。
+- 这强烈支持残留 RSS 主要是 GLIBC 已释放但仍保留的 arena 页面，而不是仍然 live 的 Canvas / Skia backing store。`mallinfo2` 是聚合统计，不是逐 PixelRef 指针级 free trace。
+- 以上结果记录在 [Native allocator attribution](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)。0c.3.5.4.1 与 0c.3.5.4.2 已完成；下一步为 0c.3.5.4.3：核对 S31 profile 实际 flags / ptr 组合及 cache / allocator 边界。
 
 ## 本阶段边界
 
