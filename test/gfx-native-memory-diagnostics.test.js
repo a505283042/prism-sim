@@ -35,7 +35,7 @@ for (const scenario of scenarios) {
     assert.equal(report.samples.length >= 3, true);
     assert.equal(report.samples.at(-1).iteration, scenario.cycles);
 
-    if (scenario.name === 'frame-cancel' || scenario.name === 'frame-commit') {
+    if (scenario.name.startsWith('frame-cancel') || scenario.name.startsWith('frame-commit')) {
       assert.equal(report.metrics.gfxFrameAllocations, scenario.frameCycles);
       assert.equal(report.metrics.gfxFrameReleases, scenario.frameCycles);
       assert.equal(report.metrics.gfxFrameActiveBytes, 0);
