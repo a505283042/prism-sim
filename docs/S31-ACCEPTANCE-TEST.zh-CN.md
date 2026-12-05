@@ -49,6 +49,19 @@ Host CI 通过不代表真机验收通过。没有设备日志、内存快照和
 
 RSS / External Memory 只记录，不把 RSS 必须立即下降作为断言，因为 Native allocator 可以保留已释放页面。
 
+### Host acceptance 首轮结果
+
+GitHub Actions [Run #117](https://github.com/a505283042/prism-sim/actions/runs/47517459548) 已通过：
+
+- 总计 1,000 次 Frame 事务：500 Commit、500 Cancel；
+- panel-no-copy：500 次，flags=1 / ptr=0；
+- APP-owned RGB565：500 次，flags=0 / ptr 非零；
+- 两种路径均为 500 allocations / 500 releases，active frame bytes 最终为 0，peak 为 846,400 bytes；
+- 每种路径均完成 250 次 present；最后一次红色 Cancel draft 未发布，屏幕仍保持上一次蓝色 Commit 像素；
+- 每种路径跟踪 502 组 Canvas / Context wrapper（Screen、Surface 和 500 个 draft），最终 WeakRef 全部不可达。
+
+这是 Linux Host 自动化结果，不是 S31 真机数据。测试记录了 RSS / External Memory 趋势，但不以 RSS 即时下降作为通过条件。
+
 ## B. S31 真机验收 APP
 
 SDK 仓库新增 \`apps/s31-gfx-acceptance\`。APP 请求 panel-canvas hint，但按当前固件契约必须取得普通 Guest RGB565 buffer；随后执行 1,000 次 Frame 事务，500 次 Commit、500 次 Cancel，每 100 次输出进度。
