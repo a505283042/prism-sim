@@ -29,11 +29,13 @@ test('native Canvas ownership transfers and release paths are observable', t => 
   assert.ok(report.trackedRoles.surface >= 2);
   assert.ok(report.trackedRoles['surface-flush-temp'] >= 1);
   assert.ok(report.trackedRoles['gfx-frame'] >= 4);
-  assert.ok(report.trackedRoles['image-decode-source'] >= 3);
-  assert.ok(report.trackedRoles['image-decode-result'] >= 3);
+  assert.ok(report.trackedRoles['image-decode-source'] >= 4);
+  assert.ok(report.trackedRoles['image-decode-result'] >= 4);
 
   const expectedStages = [
     'standalone Canvas and Context cycle is collectible',
+    'Camera decode releases source Canvas',
+    'Host.camera owns decoded camera Canvas',
     'Surface flush releases temporary Canvas',
     'Cancel releases draft Canvas and context',
     'Commit releases replaced surface Canvas',
@@ -49,7 +51,10 @@ test('native Canvas ownership transfers and release paths are observable', t => 
     'Image render releases decoded Canvas',
     'Host.stop releases active draft',
     'Host.stop clears surface handles',
+    'Host.stop clears bitmap handles',
+    'Host.stop leaves camera reachable through Host.camera',
     'Host.stop leaves screen reachable through Host.screen',
+    'Dropping Host.camera releases camera Canvas and context',
     'Dropping Host.screen releases screen Canvas and context'
   ];
   for (const stage of expectedStages) {
