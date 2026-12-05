@@ -35,6 +35,8 @@ function createSurface(host, width, height, flags) {
 
 function acquire(host, api, handle) {
   const output = 256;
+  host.u32(output, 32);
+  host.u32(output + 4, 1);
   assert.equal(api.aster_surface_acquire(handle, output, 32), 0);
   return {
     ptr: host.u32(output + 8),
