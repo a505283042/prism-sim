@@ -15,13 +15,27 @@ function gc() {
     global.gc();
   }
 }
-function makeHost() {
+function releaseCanvasStorage(canvas) {
+  if (!canvas) return;
+  // Experimental @napi-rs/canvas backing-store release candidate.
+  canvas.width = 0;
+  canvas.height = 0;
+}
+function makeHost({ explicitRelease = false } = {}) {
+  const capturedDrafts = [];
   const host = new Host(
     {
       manifest: { id: 'test.s31-memory-diagnostic', permissions: [], memory: { heap: 600000 } },
       assets: new Map()
     },
-    { profile: 'fakepod-s31' }
+    {
+      profile: 'fakepod-s31',
+      gfxCanvasFactory(width, height) {
+        const canvas = createCanvas(width, height);
+        if (explicitRelease) capturedDrafts.push(canvas);
+        return canvas;
+      }
+    }
   );
   host.memory = new WebAssembly.Memory({ initial: 10 });
   host.heap = 600000;
@@ -38,16 +52,27 @@ function makeHost() {
   function cancel() {
     if (control(1) !== 0) throw Error('begin failed');
     if (control(3, host.gfxFrame.id) !== 0) throw Error('cancel failed');
+    if (explicitRelease) releaseCanvasStorage(capturedDrafts.pop());
   }
   function commit() {
+    const oldCanvas = host.handles.get(handle).canvas;
     if (control(1) !== 0) throw Error('begin failed');
     const id = host.gfxFrame.id;
     [0, 0x001f, 0, 0, 0, 0].forEach((v, i) => host.u32(256 + i * 4, v));
     if (api.aster_gfx_exec(handle, 256, 1, 0, 0, id, MAGIC, 0, 0) !== 1)
       throw Error('batch failed');
     if (control(2, id) !== 0) throw Error('commit failed');
+    if (explicitRelease) releaseCanvasStorage(oldCanvas);
   }
-  return { host, cancel, commit };
+  function stop() {
+    host.stop();
+    if (explicitRelease) {
+      releaseCanvasStorage(host.handles.get(handle)?.canvas);
+      for (const canvas of capturedDrafts) releaseCanvasStorage(canvas);
+      capturedDrafts.length = 0;
+    }
+  }
+  return { host, cancel, commit, stop };
 }
 function sampleSeries(run, count, step = 10) {
   const samples = [{ iteration: 0, ...snapshot() }];
@@ -61,35 +86,38 @@ function sampleSeries(run, count, step = 10) {
   return samples;
 }
 const scenario = process.argv[2];
+const explicitRelease = scenario.endsWith('-reset');
+const baseScenario = explicitRelease ? scenario.slice(0, -6) : scenario;
 let report;
 let metrics = null;
-if (scenario === 'canvas-create-destroy') {
+if (baseScenario === 'canvas-create-destroy') {
   report = sampleSeries(() => {
-    let canvas = createCanvas(WIDTH, HEIGHT);
+    const canvas = createCanvas(WIDTH, HEIGHT);
     canvas.getContext('2d').fillRect(0, 0, WIDTH, HEIGHT);
-    canvas = null;
+    if (explicitRelease) releaseCanvasStorage(canvas);
   }, 100, 10);
-} else if (scenario === 'frame-cancel') {
-  const f = makeHost();
+} else if (baseScenario === 'frame-cancel') {
+  const f = makeHost({ explicitRelease });
   report = sampleSeries(() => f.cancel(), 100, 10);
   metrics = { ...f.host.metrics };
-  f.host.stop();
-} else if (scenario === 'frame-commit') {
-  const f = makeHost();
+  f.stop();
+} else if (baseScenario === 'frame-commit') {
+  const f = makeHost({ explicitRelease });
   report = sampleSeries(() => f.commit(), 50, 5);
   metrics = { ...f.host.metrics };
-  f.host.stop();
-} else if (scenario === 'host-stop-recreate') {
+  f.stop();
+} else if (baseScenario === 'host-stop-recreate') {
   report = sampleSeries(() => {
-    const f = makeHost();
+    const f = makeHost({ explicitRelease });
     f.commit();
-    f.host.stop();
+    f.stop();
   }, 50, 5);
 } else {
   throw Error('Unknown memory diagnostic scenario');
 }
 process.stdout.write(JSON.stringify({
   scenario,
+  explicitRelease,
   gcAvailable: typeof global.gc === 'function',
   samples: report,
   metrics,
