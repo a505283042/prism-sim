@@ -7,10 +7,10 @@
 本审计区分三个概念：
 
 1. **逻辑引用释放**：Host、Surface、Frame 或 Bitmap 不再持有 Canvas。
-2. **Native 对象终结**：@napi-rs/canvas 的 N-API wrapper/context finalizer 执行，Rust/Skia 对象进入 Drop 路径。
+2. **Native 析构路径（间接判断）**：JavaScript wrapper 被 GC 后，上游 N-API custom finalizer 应执行，Rust Context/Skia Surface 进入 Drop 路径。当前测试不能直接读取 N-API finalizer 或 Rust Drop 计数。
 3. **进程内存归还**：Native allocator 将已释放页面归还给操作系统，体现为 RSS 下降。
 
-WeakRef/FinalizationRegistry 可以验证前两层的对象可达性/终结信号，但不能单独证明第三层。RSS 不下降也不能单独证明泄漏。
+WeakRef 可以验证 JavaScript wrapper 是否仍可达；FinalizationRegistry 记录 JavaScript finalization callback。结合上游源码只能间接推断 Native 析构路径，不能直接证明 Rust Drop 已执行或操作系统已收到内存。RSS 不下降也不能单独证明泄漏。
 
 ## 当前 Host 所有权图
 
@@ -31,7 +31,7 @@ Host
 
 | 对象 | 创建点 | 正常释放/转移点 | 需要注意 |
 |---|---|---|---|
-| Screen Canvas | Host constructor | Host 对象不再持有 screen | Host.stop() 当前没有将 this.screen 置空 |
+| Screen Canvas | Host constructor | Host.dispose() / Host 对象不再持有 screen | Host.stop() 保留 screen；worker finish 会在 stop 后读取 screen 生成最终截图 |
 | Camera Canvas | 可选 camera 解码 | Host 对象不再持有 camera | Host.stop() 当前没有将 this.camera 置空 |
 | Surface Canvas | aster_surface_create | aster_surface_destroy 或 Host.stop() 清空 handles | Surface handle 是强引用根 |
 | GFX Draft Canvas | Frame Begin | Cancel、失败、Pause、Surface destroy、Stop | discardGfxFrame() 清空 draft.canvas 并清空 host.gfxFrame |
@@ -103,7 +103,7 @@ npm test
 ## 判读原则
 
 - **WeakRef 仍存活**：说明 Canvas 或 Context wrapper 仍有强引用根，先追查 Host/handle/frame/外部 context 引用。
-- **WeakRef 已清除，FinalizationRegistry 有回调**：说明 wrapper 已终结；结合 @napi-rs/canvas custom finalizer 与 Rust Surface::drop() 路径，可认为 native 对象进入其析构路径。
+- **WeakRef 已清除，FinalizationRegistry 有回调**：说明 JavaScript wrapper 已终结；结合 @napi-rs/canvas custom finalizer 与 Rust Surface::drop() 源码，可以推断 Native 析构路径应被触发，但测试没有直接观测 Rust Drop。
 - **wrapper 已终结，但 RSS 不下降**：不能直接判为泄漏；需要结合 external-memory 记账、Skia cache purge 后数据，以及 mimalloc 的页面保留行为继续分析。
 - **Host.stop 后 screen 仍存活**：当前 Host.screen 是明确的强引用根；这不等于 Stop 后必然泄漏，但若 Host 实例会长期保留，就需要在后续生命周期设计中明确是否应释放 screen/camera。
 - **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应转向 native allocator / Skia surface / deferred recording 的原生层分析，而不是继续增加 JavaScript null 赋值。
