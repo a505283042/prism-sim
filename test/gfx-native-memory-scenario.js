@@ -56,8 +56,8 @@ function makeHost({ explicitRelease = false } = {}) {
   }
   function commit() {
     const oldCanvas = host.handles.get(handle).canvas;
-    const committedDraft = explicitRelease ? capturedDrafts.pop() : null;
     if (control(1) !== 0) throw Error('begin failed');
+    const committedDraft = explicitRelease ? capturedDrafts.pop() : null;
     const id = host.gfxFrame.id;
     [0, 0x001f, 0, 0, 0, 0].forEach((v, i) => host.u32(256 + i * 4, v));
     if (api.aster_gfx_exec(handle, 256, 1, 0, 0, id, MAGIC, 0, 0) !== 1)
