@@ -27,12 +27,14 @@ test('native Canvas ownership transfers and release paths are observable', t => 
   assert.ok(report.trackedRoles.standalone >= 1);
   assert.ok(report.trackedRoles.screen >= 1);
   assert.ok(report.trackedRoles.surface >= 2);
+  assert.ok(report.trackedRoles['surface-flush-temp'] >= 1);
   assert.ok(report.trackedRoles['gfx-frame'] >= 4);
   assert.ok(report.trackedRoles['image-decode-source'] >= 3);
   assert.ok(report.trackedRoles['image-decode-result'] >= 3);
 
   const expectedStages = [
     'standalone Canvas and Context cycle is collectible',
+    'Surface flush releases temporary Canvas',
     'Cancel releases draft Canvas and context',
     'Commit releases replaced surface Canvas',
     'Commit transfers draft ownership to surface',
