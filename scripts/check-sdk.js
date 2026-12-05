@@ -88,7 +88,7 @@ if (require.main === module) {
   try {
     console.log(
       JSON.stringify(
-        checkSdk(path.resolve(process.argv[2] || path.join(__dirname, '../../aster-sdk'))),
+        checkSdk(path.resolve(process.argv[2] || path.join(__dirname, '../../prism-sdk'))),
         null,
         2
       )
