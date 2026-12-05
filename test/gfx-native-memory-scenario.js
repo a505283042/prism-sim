@@ -65,9 +65,10 @@ function makeHost({ explicitRelease = false } = {}) {
     if (explicitRelease) releaseCanvasStorage(oldCanvas);
   }
   function stop() {
+    const surfaceCanvas = host.handles.get(handle)?.canvas;
     host.stop();
     if (explicitRelease) {
-      releaseCanvasStorage(host.handles.get(handle)?.canvas);
+      releaseCanvasStorage(surfaceCanvas);
       for (const canvas of capturedDrafts) releaseCanvasStorage(canvas);
       capturedDrafts.length = 0;
     }
