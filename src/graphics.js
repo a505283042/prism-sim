@@ -149,6 +149,18 @@ function drawBitmap565(context, image, x, y, scale, alpha, clip) {
 }
 const FRAME_MAGIC = 0x47465231,
   FRAME_TIMEOUT = 1000;
+function discardGfxFrame(host) {
+  const frame = host.gfxFrame;
+  if (!frame) return false;
+  const bytes = frame.bytes || 0;
+  if (frame.draft) frame.draft.canvas = null;
+  host.gfxFrame = null;
+  if (host.metrics) {
+    host.metrics.gfxFrameActiveBytes = Math.max(0, (host.metrics.gfxFrameActiveBytes || 0) - bytes);
+    if (bytes) host.metrics.gfxFrameReleases = (host.metrics.gfxFrameReleases || 0) + 1;
+  }
+  return true;
+}
 function frameFail(host, error) {
   if (host.gfxFrame && !host.gfxFrame.error) host.gfxFrame.error = error;
   return host.gfxFrame ? host.gfxFrame.error : error;
@@ -196,12 +208,21 @@ function frameControl(host, s, arena, len) {
       estimatedTransactionBytes > frameMaxTransactionBytes
     ) return -1;
     if ((host.gfxFrameSequence || 0) === 0xffffffff) return -11;
+    const frameBytes = s.w * s.h * 4;
+    let draft;
+    try {
+      const factory = host.options.gfxCanvasFactory || createCanvas;
+      draft = { ...s, ptr: 0, canvas: factory(s.w, s.h) };
+      if (!(s.flags & 1)) draft.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
+    } catch {
+      if (draft) draft.canvas = null;
+      return -2;
+    }
     host.syncIn(s);
-    const draft = { ...s, ptr: 0, canvas: createCanvas(s.w, s.h) };
-    if (!(s.flags & 1)) draft.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
     host.gfxFrame = {
       s,
       draft,
+      bytes: frameBytes,
       id: (host.gfxFrameSequence = (host.gfxFrameSequence || 0) + 1),
       clip: [0, 0, s.w, s.h],
       deadline: host.now() + FRAME_TIMEOUT,
@@ -211,13 +232,21 @@ function frameControl(host, s, arena, len) {
       arena: 0,
       initialized: !(s.flags & 1)
     };
+    if (host.metrics) {
+      host.metrics.gfxFrameActiveBytes = (host.metrics.gfxFrameActiveBytes || 0) + frameBytes;
+      host.metrics.gfxFramePeakBytes = Math.max(
+        host.metrics.gfxFramePeakBytes || 0,
+        host.metrics.gfxFrameActiveBytes
+      );
+      host.metrics.gfxFrameAllocations = (host.metrics.gfxFrameAllocations || 0) + 1;
+    }
     host.u32(arena + 12, host.gfxFrame.id);
     return 0;
   }
   const f = host.gfxFrame;
   if (!f || f.s !== s || f.id !== id) return -12;
   if (action === 3) {
-    host.gfxFrame = null;
+    discardGfxFrame(host);
     return 0;
   }
   if (action !== 2) return -1;
@@ -225,12 +254,15 @@ function frameControl(host, s, arena, len) {
   if (!error && host.now() >= f.deadline) error = -8;
   if (!error && !f.initialized) error = -12;
   if (!error && host.paused) error = -5;
-  host.gfxFrame = null;
   if (error) {
+    discardGfxFrame(host);
     host.u32(arena + 20, error);
     return error;
   }
-  s.canvas = f.draft.canvas;
+  const committedCanvas = f.draft.canvas;
+  f.draft.canvas = null;
+  discardGfxFrame(host);
+  s.canvas = committedCanvas;
   host.syncOut(s);
   return host.present(s);
 }
@@ -430,6 +462,7 @@ module.exports = {
   to565,
   from565,
   execGraphics,
+  discardGfxFrame,
   blend565,
   drawBitmap565
 };
