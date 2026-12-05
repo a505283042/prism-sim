@@ -56,9 +56,11 @@ Host
 - [Canvas 公共 TypeScript API](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/index.d.ts#L807-L847)
   - Canvas API 有 width、height、getContext、编码和导出方法；没有公开的 dispose() / destroy() 方法。
 - [Native allocator](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L36-L37)
-  - 该版本使用 mimalloc 作为 Rust global allocator。
+  - 该版本使用 mimalloc 作为 Rust GlobalAlloc；这不等于 Skia C++ 的 calloc/free 一定经过 mimalloc。
+- [Skia Raster backing store 与标准 C allocator 归因](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)
+  - 已沿 SkSurfaces::Raster → SkMallocPixelRef → sk_calloc_canfail → calloc，以及 PixelRef destructor → sk_free → free 核对上游源码；实际 .node 符号仍由 0c.3.5.4.1 诊断确认。
 - [clearAllCache 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L1057-L1060) 与 [Skia C++ 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/skia-c/skia_c.cpp#L110-L112)
-  - clearAllCache() 调用 SkGraphics::PurgeAllCaches()。这是 Skia 全局缓存清理，不是 Canvas 对象的显式 dispose，也不应在本阶段直接加入生产生命周期。
+  - clearAllCache() 调用 SkGraphics::PurgeAllCaches()。它清理 Skia 全局字体、ResourceCache 和 ImageFilter cache，不会强制释放仍被 Surface / SkImage / SkPicture / PageRecorder 引用的 PixelRef，也不等价于系统 malloc arena trim。
 
 ### 对此前 Reset 实验的更正
 
