@@ -35,13 +35,12 @@ const FAKEPOD_S31 = Object.freeze({
   id: 'fakepod-s31',
   platform: 'esp-idf',
   board: 'fakepod-s31',
-  // ESP32-S3 is the target inferred from the project's N16R8 board identity.
-  // Keep CPU clock and internal SRAM unset until the board configuration
-  // supplies authoritative values.
-  soc: 'esp32-s3',
-  arch: 1, // ASTER_ARCH_XTENSA
+  // The deployed S31 target is the RISC-V build. Keep the exact SoC label
+  // and unmeasured CPU details explicit rather than substituting ESP32-S3.
+  soc: 'esp32-s31',
+  arch: 3, // ASTER_ARCH_RISCV
   cpuFreqHz: 0,
-  cpuCount: 2,
+  cpuCount: 0,
   ramInternal: 0,
   ramExternal: 8 * 1024 * 1024,
   flashSize: 16 * 1024 * 1024,
