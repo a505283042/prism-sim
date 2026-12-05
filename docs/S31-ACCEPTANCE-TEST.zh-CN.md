@@ -114,7 +114,7 @@ APP 结束后再次执行 \`aster ui mem\`。最后将两次读数和人工视�
 
 | 项目 | 状态 | 证据 |
 |---|---|---|
-| Host S31 acceptance | PENDING CI | GitHub Actions + JSON 结果 |
+| Host S31 acceptance | PASS | [GitHub Actions Run #117](https://github.com/a505283042/prism-sim/actions/runs/47517459548) |
 | S31 APP RISC-V AOT build | PENDING | build log + package SHA-256 |
 | 真机安装 / 启动 | NOT_RUN | deploy log |
 | 1,000 次 Frame 事务 | NOT_RUN | S31_GFX_ACCEPTANCE_DONE |
