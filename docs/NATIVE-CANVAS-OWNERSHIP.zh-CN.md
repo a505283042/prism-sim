@@ -144,13 +144,13 @@ External 增量约 0.66 MiB，与测试创建的 10 页 WebAssembly.Memory（640
 ### 0c.3.5.4.1 分配来源归因（2026-12-05）
 
 - Linux CI 的 `skia.linux-x64-gnu.node` 导入 `calloc/free/malloc/realloc@GLIBC`；Skia Raster backing store 由 `SkMallocPixelRef` 经标准 C allocator 分配和释放。Rust `GlobalAlloc` 的 mimalloc 与 Skia C++ pixel store 必须分开统计。
-- 13 个隔离场景均通过强制 GC 和 FinalizationRegistry drain；所有 Canvas / Context WeakRef 最终不可达。
+- 12 个 ABI-valid 隔离场景均通过强制 GC 和 FinalizationRegistry drain；所有 Canvas / Context WeakRef 最终不可达。
 - 持久 Canvas 连续 `putImageData()` 且不 flush 会持续增加 PageRecorder layers；每次写入后 flush / consolidate 后，RSS 增长进入平台。
-- S31 flags=1 + 非零 surface ptr 路径会跳过 committed Canvas 的 drawImage flush，但 Begin 仍执行 `syncIn(s)`，在同一个 committed Context 上重复 `putImageData()`，导致 layers 累积。flags=0 路径通过下一帧 drawImage 对 source Context 执行 flush，增长保持有界。
+- S31 no-copy flags=1 只会授予全屏 surface；该分支 acquire 后 ptr 保持 0，因此 `syncIn(s)` 是 no-op，不会写入 RGB565 / PageRecorder layer。flags=0 APP-owned surface acquire 后才可能有非零 ptr；Begin 先 drawImage committed Canvas，flush source Context，再执行 `syncIn(s)`，下一帧 drawImage 会合并前一层，增长保持有界。曾经的 flags=1 + 非零 ptr 测试组合不符合当前 ABI，已从 ABI-valid 场景中移除。
 - 200 次显式 GC 压力测试的 External Memory 回到约 3.13 MiB；RSS 仍高于 warm-up 基线。
-- 0c.3.5.4.2 使用 N-API GLIBC probe 读取 `mallinfo2()` 并调用 `malloc_trim(0)`：四种场景的 `uordblks` 在所有 wrapper finalization 后均回到测试前约 ±9 KB，`fordblks` 显著增加；trim 后 RSS 下降约 2.89–28.74 MiB。`clearAllCache()` 对 RSS 几乎无影响。
+- 0c.3.5.4.2 使用 N-API GLIBC probe 读取 `mallinfo2()` 并调用 `malloc_trim(0)`：四种 ABI-valid 场景的 `uordblks` 在所有 wrapper finalization 后均回到测试前约 ±10 KB，`fordblks` 显著增加；trim 后 RSS 下降约 3.57–24.57 MiB。`clearAllCache()` 对 RSS 几乎无影响。
 - 这强烈支持残留 RSS 主要是 GLIBC 已释放但仍保留的 arena 页面，而不是仍然 live 的 Canvas / Skia backing store。`mallinfo2` 是聚合统计，不是逐 PixelRef 指针级 free trace。
-- 以上结果记录在 [Native allocator attribution](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)。0c.3.5.4.1 与 0c.3.5.4.2 已完成；下一步为 0c.3.5.4.3：核对 S31 profile 实际 flags / ptr 组合及 cache / allocator 边界。
+- 以上结果记录在 [Native allocator attribution](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)。0c.3.5.4.1 与 0c.3.5.4.2 已完成；下一步为 0c.3.5.4.3：检查 trim 后仍存在的残留与 Skia cache / GLIBC arena 边界。
 
 ## 本阶段边界
 
