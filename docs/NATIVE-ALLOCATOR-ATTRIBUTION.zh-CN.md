@@ -198,9 +198,18 @@ MIMALLOC_SHOW_STATS=1 确实输出 mimalloc 统计：reserved / committed 各显
 
 ### 对此前 200 次压力结果的重新判读
 
-完整 npm test 的普通 Node 测试进程没有启用 --expose-gc。修正为每若干帧 yield 后，200 次压力测试 RSS 从约 83 MiB 增长到约 221 MiB（eventLoopYields=57，gcAvailable=false）；此前无 yield 的版本曾观察到约 717 MiB。
+完整 npm test 的普通 Node 测试进程没有启用 --expose-gc。修正为每若干帧 yield 后，200 次压力测试结果为：
 
-这仍然是“没有显式 GC”的运行结果，不能与上面强制 GC、FinalizationRegistry 已完成的独立进程实验直接比较。新的隔离实验表明：在强制 GC 和 finalizer drain 后，普通 flags=0 帧路径在几十次循环内进入平台；它没有复现持续线性增长。
+| 模式 | RSS before | afterWarmup | afterStress | External before → afterStress |
+|---|---:|---:|---:|---:|
+| npm test（无显式 GC） | 83.0 MiB | 147.3 MiB | 219.7 MiB | 3.13 → 10.40 MiB |
+| npm run test:gfx-memory（显式 GC） | 84.4 MiB | 104.0 MiB | 119.0 MiB | 3.13 → 3.13 MiB |
+
+两种模式都执行 200 次 Frame Cancel / Commit，eventLoopYields=57。无 yield 的旧版本曾观察到约 717 MiB。
+
+显式 GC 版本仍比启动基线高约 34.6 MiB RSS，但 External 在压力结束后回到基线；普通 npm test 因未启用显式 GC，External 也明显累积。这说明 finalizer / GC 时序对旧压力结果影响很大。剩余 RSS 不能直接认定为泄漏，仍需继续区分 GLIBC allocator arena retention、Skia 缓存和真实未释放对象。
+
+这也解释了为什么本阶段的隔离实验必须在独立子进程中使用 --expose-gc，并等待 FinalizationRegistry 完成。强制 GC 后，普通 flags=0 帧路径在几十次循环内进入平台；没有复现持续按帧线性增长。
 
 ### 本阶段归因结论
 
