@@ -103,10 +103,13 @@ async function main() {
   zeroDimensionProbe = null;
   await collect(2);
   let standaloneCanvas = trackedCanvasFactory(16, 16, 'standalone');
+  let standaloneContext = standaloneCanvas.getContext('2d');
   const standaloneRecord = latest('standalone');
   await expectAlive(standaloneRecord, 'standalone Canvas is alive while locally referenced');
+  standaloneContext.canvas = null;
+  standaloneContext = null;
   standaloneCanvas = null;
-  await expectCollected(standaloneRecord, 'standalone Canvas cycle is collectible without a Host');
+  await expectCollected(standaloneRecord, 'breaking Context.canvas releases standalone Canvas cycle');
   const host = new Host(
     {
       manifest: { id: 'test.s31-native-ownership', permissions: ['fs'], memory: { heap: 600000 } },
