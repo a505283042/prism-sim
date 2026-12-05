@@ -109,7 +109,7 @@ npm test
 - **WeakRef 已清除，FinalizationRegistry 有回调**：说明 JavaScript wrapper 已终结；结合 @napi-rs/canvas custom finalizer 与 Rust Surface::drop() 源码，可以推断 Native 析构路径应被触发，但测试没有直接观测 Rust Drop。
 - **wrapper 已终结，但 RSS 不下降**：不能直接判为泄漏；需要结合 external-memory 记账、Skia cache purge 后数据，以及 mimalloc 的页面保留行为继续分析。
 - **Host.stop 后 screen 仍存活**：当前 Host.screen 是明确的强引用根；这不等于 Stop 后必然泄漏，但若 Host 实例会长期保留，就需要在后续生命周期设计中明确是否应释放 screen/camera。
-- **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应转向 native allocator / Skia surface / deferred recording 的原生层分析，而不是继续增加 JavaScript null 赋值。
+- **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应区分 Rust mimalloc、Skia C++ GLIBC malloc family、PageRecorder layers / RecordingSurface，以及 allocator resident-page retention，而不是继续增加 JavaScript null 赋值。
 
 ## 本阶段 CI 结果（2026-12-05）
 
@@ -138,7 +138,7 @@ GitHub Actions 在 Node.js 22 / @napi-rs/canvas 0.1.100 下通过所有审计断
 
 External 增量约 0.66 MiB，与测试创建的 10 页 WebAssembly.Memory（640 KiB）量级相符；不能将其直接归因于 Canvas。所有 19 个 Canvas wrapper 与 19 个 Context wrapper 均收到 FinalizationRegistry callback，但 RSS 在 clearAllCache() 后没有下降。
 
-**本阶段结论：没有发现被 Host / Frame / Surface / Bitmap / Image API 强引用而无法回收的 Canvas wrapper。** 上游 custom finalizer 与 Rust Surface::drop() 路径应在 wrapper 终结后运行，但测试并未直接观测 Rust Drop。单次小规模审计中仍有约 7.3 MiB RSS 保留；Skia cache purge 未改变该值。此前 200 次压力测试中的大幅 RSS 增长仍未解释，下一阶段需要将 Native allocator（项目依赖使用 mimalloc）、Skia Surface 实际释放与进程 RSS 保留分开验证。
+**本阶段结论：没有发现被 Host / Frame / Surface / Bitmap / Image API 强引用而无法回收的 Canvas wrapper。** 上游 custom finalizer 与 Rust Surface::drop() 路径应在 wrapper 终结后运行，但测试并未直接观测 Rust Drop。单次小规模审计中仍有约 7.3 MiB RSS 保留；Skia cache purge 未改变该值。此前 200 次压力测试中的大幅 RSS 增长已发现测试 GC / event-loop drain 会显著影响读数。Linux CI 的 Skia pixel backing store 符号解析到 GLIBC calloc/free；mimalloc 是 Rust GlobalAlloc，不能与 Skia C++ allocator 混为一谈。PageRecorder 的 putImageData layer 与 flush consolidation 也已单独验证。剩余 RSS 保留需要继续从 GLIBC allocator arena、Skia PixelRef / RecordingSurface 生命周期分开验证。
 
 
 ## 本阶段边界
