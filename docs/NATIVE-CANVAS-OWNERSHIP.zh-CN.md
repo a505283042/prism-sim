@@ -58,9 +58,9 @@ Host
 - [Native allocator](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L36-L37)
   - 该版本使用 mimalloc 作为 Rust GlobalAlloc；这不等于 Skia C++ 的 calloc/free 一定经过 mimalloc。
 - [Skia Raster backing store 与标准 C allocator 归因](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)
-  - 已沿 SkSurfaces::Raster → SkMallocPixelRef → sk_calloc_canfail → calloc，以及 PixelRef destructor → sk_free → free 核对上游源码；实际 .node 符号仍由 0c.3.5.4.1 诊断确认。
+  - 已沿 SkSurfaces::Raster → SkMallocPixelRef → sk_calloc_canfail → calloc，以及 PixelRef destructor → sk_free → free 核对上游源码；Linux CI 实际 .node 的 ELF 符号已确认解析到 GLIBC calloc/free。
 - [clearAllCache 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/src/lib.rs#L1057-L1060) 与 [Skia C++ 实现](https://github.com/Brooooooklyn/canvas/blob/v0.1.100/skia-c/skia_c.cpp#L110-L112)
-  - clearAllCache() 调用 SkGraphics::PurgeAllCaches()。它清理 Skia 全局字体、ResourceCache 和 ImageFilter cache，不会强制释放仍被 Surface / SkImage / SkPicture / PageRecorder 引用的 PixelRef，也不等价于系统 malloc arena trim。
+  - clearAllCache() 调用 SkGraphics::PurgeAllCaches()。它清理 Skia 全局字体、ResourceCache 和 ImageFilter cache，不会强制释放仍被 Surface / SkImage / SkPicture / PageRecorder 引用的 PixelRef，也不等价于 GLIBC malloc_trim。
 
 ### 对此前 Reset 实验的更正
 
@@ -107,9 +107,9 @@ npm test
 
 - **WeakRef 仍存活**：说明 Canvas 或 Context wrapper 仍有强引用根，先追查 Host/handle/frame/外部 context 引用。
 - **WeakRef 已清除，FinalizationRegistry 有回调**：说明 JavaScript wrapper 已终结；结合 @napi-rs/canvas custom finalizer 与 Rust Surface::drop() 源码，可以推断 Native 析构路径应被触发，但测试没有直接观测 Rust Drop。
-- **wrapper 已终结，但 RSS 不下降**：不能直接判为泄漏；需要结合 external-memory 记账、Skia cache purge 后数据，以及 mimalloc 的页面保留行为继续分析。
+- **wrapper 已终结，但 RSS 不下降**：不能直接判为泄漏；需要结合 external-memory 记账、Skia cache purge、GLIBC mallinfo2 / malloc_trim，以及 PixelRef 释放计数继续分析。
 - **Host.stop 后 screen 仍存活**：当前 Host.screen 是明确的强引用根；这不等于 Stop 后必然泄漏，但若 Host 实例会长期保留，就需要在后续生命周期设计中明确是否应释放 screen/camera。
-- **所有 WeakRef 都已清除，但 RSS 仍线性增长**：下一阶段应区分 Rust mimalloc、Skia C++ GLIBC malloc family、PageRecorder layers / RecordingSurface，以及 allocator resident-page retention，而不是继续增加 JavaScript null 赋值。
+- **所有 WeakRef 都已清除，但 RSS 仍线性增长**：应区分 Rust mimalloc、Skia C++ GLIBC malloc family、PageRecorder layers / RecordingSurface，以及 GLIBC arena resident-page retention，而不是继续增加 JavaScript null 赋值。
 
 ## 本阶段 CI 结果（2026-12-05）
 
@@ -140,6 +140,15 @@ External 增量约 0.66 MiB，与测试创建的 10 页 WebAssembly.Memory（640
 
 **本阶段结论：没有发现被 Host / Frame / Surface / Bitmap / Image API 强引用而无法回收的 Canvas wrapper。** 上游 custom finalizer 与 Rust Surface::drop() 路径应在 wrapper 终结后运行，但测试并未直接观测 Rust Drop。单次小规模审计中仍有约 7.3 MiB RSS 保留；Skia cache purge 未改变该值。此前 200 次压力测试中的大幅 RSS 增长已发现测试 GC / event-loop drain 会显著影响读数。Linux CI 的 Skia pixel backing store 符号解析到 GLIBC calloc/free；mimalloc 是 Rust GlobalAlloc，不能与 Skia C++ allocator 混为一谈。PageRecorder 的 putImageData layer 与 flush consolidation 也已单独验证。剩余 RSS 保留需要继续从 GLIBC allocator arena、Skia PixelRef / RecordingSurface 生命周期分开验证。
 
+
+### 0c.3.5.4.1 分配来源归因（2026-12-05）
+
+- Linux CI 的 `skia.linux-x64-gnu.node` 导入 `calloc/free/malloc/realloc@GLIBC`；Skia Raster backing store 由 `SkMallocPixelRef` 经标准 C allocator 分配和释放。Rust `GlobalAlloc` 的 mimalloc 与 Skia C++ pixel store 必须分开统计。
+- 13 个隔离场景均通过强制 GC 和 FinalizationRegistry drain；所有 Canvas / Context WeakRef 最终不可达。
+- 持久 Canvas 连续 `putImageData()` 且不 flush 会持续增加 PageRecorder layers；每次写入后 flush / consolidate 后，RSS 增长进入平台。
+- S31 flags=1 + 非零 surface ptr 路径会跳过 committed Canvas 的 drawImage flush，但 Begin 仍执行 `syncIn(s)`，在同一个 committed Context 上重复 `putImageData()`，导致 layers 累积。flags=0 路径通过下一帧 drawImage 对 source Context 执行 flush，增长保持有界。
+- 200 次显式 GC 压力测试的 External Memory 回到约 3.13 MiB；RSS 仍高于 warm-up 基线，需继续验证 GLIBC backing-store free 与 arena trim。
+- 以上结果记录在 [Native allocator attribution](NATIVE-ALLOCATOR-ATTRIBUTION.zh-CN.md)。下一步为 0c.3.5.4.2：用 Linux GLIBC calloc/free interposer 直接核对 460×460 RGBA backing-store 分配/释放计数，并比较 `mallinfo2()` 与 `malloc_trim(0)` 前后 RSS。
 
 ## 本阶段边界
 
