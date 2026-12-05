@@ -373,7 +373,7 @@ class Host {
         const profile = this.deviceProfile;
         this.u32(p + 92, profile.arch || 4);
         this.u32(p + 96, profile.cpuFreqHz || 0);
-        this.u32(p + 100, profile.cpuCount || 1);
+        this.u32(p + 100, profile.cpuCount ?? 0);
         this.u32(p + 104, profile.ramInternal || 0);
         this.u32(p + 108, profile.ramExternal || 0);
         this.u32(p + 112, profile.flashSize || 0);
