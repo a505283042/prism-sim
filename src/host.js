@@ -9,7 +9,7 @@ const { Ws } = require('./ws');
 const { NetAbi } = require('./net');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { createCanvas, textFont, decodeImage, to565, from565, execGraphics } = require('./graphics');
+const { createCanvas, textFont, decodeImage, to565, from565, execGraphics, discardGfxFrame } = require('./graphics');
 const { MemoryFS } = require('./memory-fs');
 const { validRelative } = require('./package');
 const { getDeviceProfile } = require('./device-profiles');
@@ -92,6 +92,10 @@ class Host {
       allocationAttempts: 0,
       guestPeakBytes: 0,
       hostAllocationPeakBytes: 0,
+      gfxFrameActiveBytes: 0,
+      gfxFramePeakBytes: 0,
+      gfxFrameAllocations: 0,
+      gfxFrameReleases: 0,
       handlePeak: 0,
       frameMs: [],
       frameSamples: 0,
@@ -489,7 +493,7 @@ class Host {
       },
       aster_surface_destroy: h => {
         const s = this.get(h, 'surface');
-        if (this.gfxFrame?.s === s) this.gfxFrame = null;
+        if (this.gfxFrame?.s === s) discardGfxFrame(this);
         if (s.ptr) this.free(s.ptr);
         this.handles.delete(h);
         return 0;
@@ -1056,7 +1060,7 @@ class Host {
   setPaused(pause) {
     if (this.exitCode !== null || pause === this.paused) return;
     if (pause) {
-      this.gfxFrame = null;
+      discardGfxFrame(this);
       this.call('aster_app_pause');
       this.paused = true;
       this.pauseAt = this.now();
@@ -1073,7 +1077,7 @@ class Host {
   stop() {
     if (this.stopped) return;
     this.stopped = true;
-    this.gfxFrame = null;
+    discardGfxFrame(this);
     this.touches.clear();
     this.keys.clear();
     try {
