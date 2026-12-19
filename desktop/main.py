@@ -1,4 +1,4 @@
-"""Native Python window displaying Aster's real firmware UI and APP runtime."""
+"""PrismOS native desktop simulator using the existing Aster-compatible APP runtime."""
 
 from __future__ import annotations
 import argparse
@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import struct
 import sys
+import subprocess
 import time
 import tempfile
 import tomllib
@@ -54,6 +55,7 @@ from recording import AudioTracks
 from install_dialog import InstallDialog
 from device_profiles import fakepod_profile, bridge_profile_options
 from firmware_paths import runtime_firmware
+from app_build import compile_project
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
 FIRMWARE_ROOT = runtime_firmware(ROOT)
@@ -214,7 +216,7 @@ class Window(QMainWindow):
         super().__init__()
         args.profile = PROFILE_ALIASES.get(args.profile, args.profile)
         self.args = args
-        self.setWindowTitle(args.title or 'Aster · 系统模拟器')
+        self.setWindowTitle(args.title or 'PrismOS · 系统模拟器')
         # The Qt offscreen platform does not enumerate Windows system fonts.
         if sys.platform == 'win32' and not QFontDatabase.families():
             font = Path(os.environ.get('WINDIR', 'C:/Windows')) / 'Fonts/msyh.ttc'
@@ -384,7 +386,7 @@ class Window(QMainWindow):
         self.log(message)
         self.status.setText(message)
         if not self.args.smoke:
-            QMessageBox.warning(self, 'Aster', message)
+            QMessageBox.warning(self, 'PrismOS', message)
 
     def state(self):
         current = self.state_base / self.profile_key
@@ -914,7 +916,7 @@ class Window(QMainWindow):
         if self.active:
             self.error('请先返回主页再安装 APP。')
             return
-        file, _ = QFileDialog.getOpenFileName(self, '安装 Aster 应用', '', 'Aster 应用 (*.ast)')
+        file, _ = QFileDialog.getOpenFileName(self, '安装 PrismOS 应用', '', 'PrismOS 应用 (*.ast)')
         if not file:
             return
         resources = None
@@ -1250,15 +1252,28 @@ def parse_args(argv=None):
     parser.add_argument(
         '--resources', help='External resource root (defaults to resources beside the package)'
     )
+    parser.add_argument('--build', action='store_true', help='Build APP project to an isolated WASM AST before launch')
+    parser.add_argument('--sdk', help='Prism SDK source checkout for --build (default: sibling prism-sdk)')
     args = parser.parse_args(argv)
     for dimension in (args.width, args.height):
         if dimension is not None and not 240 <= dimension <= 1280:
             parser.error('尺寸范围为 240..1280')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
+    if args.build and not args.app:
+        parser.error('--build 需要同时指定 --app 工程目录')
+    if args.sdk and not args.build:
+        parser.error('--sdk 需要同时指定 --build')
+    if args.resources and not Path(args.resources).resolve().is_dir():
+        parser.error('资源目录不存在：' + str(Path(args.resources).resolve()))
     if args.app:
         file = Path(args.app).resolve()
-        if file.is_dir():
+        if args.build:
+            try:
+                file = compile_project(ROOT, file, PROFILES[args.profile]['target'], args.wsl, args.sdk)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+                parser.error('APP 编译失败，不启动旧应用：' + str(error))
+        elif file.is_dir():
             try:
                 with (file / 'app.toml').open('rb') as stream:
                     manifest = tomllib.load(stream)
@@ -1284,7 +1299,7 @@ def parse_args(argv=None):
 def main():
     args = parse_args()
     app = QApplication(sys.argv)
-    app.setApplicationName('Aster Desktop')
+    app.setApplicationName('PrismOS Desktop')
     window = Window(args)
     window.show()
     return app.exec()

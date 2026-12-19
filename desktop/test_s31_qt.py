@@ -1,5 +1,6 @@
 """End-to-end Qt, native PrismOS shell, Node bridge and WASM APP acceptance."""
 import os
+import shutil
 from pathlib import Path
 import tempfile
 import time
@@ -7,9 +8,11 @@ import unittest
 
 os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
 FIXTURE = os.environ.get('PRISM_SIM_S31_GUI_AST')
+PROJECT = os.environ.get('PRISM_SIM_S31_GUI_PROJECT')
+SDK = os.environ.get('PRISM_SIM_S31_GUI_SDK')
 
 
-@unittest.skipUnless(FIXTURE, 'PRISM_SIM_S31_GUI_AST not supplied')
+@unittest.skipUnless(FIXTURE or (PROJECT and SDK), 'S31 Qt fixture or SDK project not supplied')
 class S31QtTest(unittest.TestCase):
     def test_app_lifecycle_screenshot_and_card_isolation(self):
         from PySide6.QtWidgets import QApplication
@@ -36,11 +39,25 @@ class S31QtTest(unittest.TestCase):
                 time.sleep(0.01)
 
         with tempfile.TemporaryDirectory(prefix='prism-s31-qt-') as state:
-            args = parse_args(['--profile', 'fakepod-s31', '--app', FIXTURE,
-                               '--state', state, '--smoke'])
+            if PROJECT and SDK:
+                project = Path(state) / '2048 project'
+                shutil.copytree(PROJECT, project, ignore=shutil.ignore_patterns('build', 'dist', '__pycache__'))
+                # Prove the development build cannot overwrite an existing device package.
+                release = project / 'dist/riscv/aster.game.2048.ast'
+                release.parent.mkdir(parents=True)
+                release.write_bytes(b'device AOT sentinel')
+                args = parse_args(['--profile', 'fakepod-s31', '--build',
+                                   '--app', str(project), '--sdk', SDK,
+                                   '--state', str(Path(state) / 'cards'), '--smoke'])
+                self.assertEqual(release.read_bytes(), b'device AOT sentinel')
+                self.assertEqual(Path(args.app), project / 'build/prism-sim/dist/riscv/aster.game.2048.ast')
+            else:
+                args = parse_args(['--profile', 'fakepod-s31', '--app', FIXTURE,
+                                   '--state', state, '--smoke'])
             window = Window(args)
             window.show()
             try:
+                self.assertEqual(window.windowTitle(), 'PrismOS · 系统模拟器')
                 until(lambda: window.active and window.active['id'] == 'aster.game.2048')
                 pump()
                 self.assertEqual(window.native_size, (460, 460))

@@ -20,7 +20,9 @@ jobs:
           python-version: '3.12'
       - name: Check firmware path selection
         working-directory: prism-sim
-        run: python -m unittest discover -s desktop -p test_firmware_paths.py -v
+        run: |
+          python -m unittest discover -s desktop -p test_firmware_paths.py -v
+          python -m unittest discover -s desktop -p test_app_build.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
         run: python desktop/build_native.py --firmware ../PrismOS
@@ -46,13 +48,12 @@ jobs:
           python -m pip install -r prism-sim/desktop/requirements.txt
           python -m pip install -r prism-sdk/requirements.txt
           npm ci --prefix prism-sim
-      - name: Build S31 WASM 2048 fixture
-        run: python prism-sdk/tools/build.py prism-sdk/apps/game.2048 --target riscv --no-aot
-      - name: Run S31 integrated Qt acceptance
+      - name: Build and run S31 APP project through Qt --build workflow
         working-directory: prism-sim
         env:
           QT_QPA_PLATFORM: offscreen
-          PRISM_SIM_S31_GUI_AST: ${{ github.workspace }}/prism-sdk/dist/riscv/aster.game.2048.ast
+          PRISM_SIM_S31_GUI_PROJECT: ${{ github.workspace }}/prism-sdk/apps/game.2048
+          PRISM_SIM_S31_GUI_SDK: ${{ github.workspace }}/prism-sdk
         run: python -m unittest discover -s desktop -p test_s31_qt.py -v
       - uses: actions/upload-artifact@v4
         if: always()

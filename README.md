@@ -1,4 +1,4 @@
-# aster-sim
+# prism-sim（PrismOS 模拟器）
 
 桌面系统模拟器通过 Python / PySide6 显示固件的 Launcher、下拉设置和首次开机界面，应用由独立进程执行 WASM。它可以安装应用及独立资源、保存虚拟 SD 卡、导出截图和带声音的 MP4。
 
@@ -15,6 +15,16 @@
 桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）、FakePod Nano Pro（460×460）和自定义尺寸。桌面 APP Host 与独立 WASM 主机共享 `fakepod-s31` 设备 Profile：`--profile fakepod-s31` 会选择 460×460，并向 APP 报告 S31/RISC-V 身份及已知板级容量。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端、经典蓝牙链路及真实硬件行为仍需实机验证；自定义分辨率只改变画布布局，不会自动切换设备身份或硬件能力。
 
 S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Profile 说明](docs/FAKEPOD-S31-DEVICE-PROFILE.zh-CN.md)。
+
+## APP 开发（一键编译、安装、运行）
+
+源码版在完成首次环境和原生核心构建后，可直接从 APP 源码调试：
+
+```powershell
+.\prism-desktop.cmd --wsl Ubuntu --build --app ..\prism-sdk\apps\game.2048
+```
+
+新 Windows 入口默认选择 FakePod Nano Pro（S31）；原 `aster-desktop.cmd` 和 ABI、APP ID 保持兼容。`--build` 通过相邻 Prism SDK 生成独立 WASM 包，不覆盖真机正式 `dist`。详细前提、外置资源和错误处理见 [S31 APP 开发工作流](docs/S31-APP-DEV-WORKFLOW.zh-CN.md)。
 
 ## 单独运行 APP
 

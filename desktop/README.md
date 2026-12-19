@@ -1,4 +1,4 @@
-# Python 系统模拟器
+# PrismOS Python 系统模拟器
 
 从源码构建时，将 `prism-sim` 和 `PrismOS` 放在同一父目录（也可显式选择已支持的旧 Aster 源码）。便携包已包含桌面核心和运行依赖。
 
@@ -34,6 +34,18 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 
 本地导入会显示独立的安装进度窗口：检查包、读取资源、复制程序与资源、提交结果；显示百分比、已复制大小、当前文件和用时。成功后保留“安装成功”结果，可点“打开应用”或“完成”；失败显示具体错误，失败的新版本不会覆盖之前的注册表。
 
+## 一键编译、安装、运行（S31 开发）
+
+在已通过原生桌面验收的 Windows 环境中，从 `prism-sim` 根目录运行：
+
+```powershell
+.\prism-desktop.cmd --wsl Ubuntu --build --app ..\prism-sdk\apps\game.2048
+```
+
+`prism-desktop.cmd` 默认 S31；也可指定其他 `--profile`。WSL 发行版名须使用本机实际名称。SDK 默认选择相邻 `prism-sdk`，可用 `--sdk <路径>` 或 `PRISM_SDK` 覆盖。SDK 需已配置 Python/WASM 工具链；WSL 优先使用 SDK 的 `.venv-linux/bin/python`。源码变化后退出旧窗口、再次执行同一条命令。独立 WASM 产物放在 APP 工程的 `build/prism-sim/dist/<target>/<id>.ast`；不会覆盖正式 AOT 包，也不部署到设备。编译失败则停止，不启动旧包。内嵌资源由 SDK 打包，外置资源仍用 `--resources <包含 assets 的目录>` 明确指定。
+
+完整流程参见 [S31 APP 开发工作流](../docs/S31-APP-DEV-WORKFLOW.zh-CN.md)。
+
 ## 命令行快速调试
 
 可以从任意工作目录执行启动脚本。传入已编译工程目录时，根据 `--profile` 查找 `dist/riscv/<id>.ast` 或 `dist/xtensa/<id>.ast`，并自动导入旁边的 `resources` 目录；成功后直接运行 APP：
@@ -49,7 +61,7 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 & 'G:\proj\aster\aster-sim\aster-desktop.cmd' --profile p4 --app 'G:\proj\aster\aster-apps\GoldMiner\dist\riscv\aster.goldminer.ast' --resources 'G:\proj\aster\aster-apps\GoldMiner\dist\riscv\resources'
 ```
 
-在 APP 工程当前目录，可写 `--app .`；仅含内嵌资源的包不需要 `--resources`。此命令使用已有构建产物，不自动调用 SDK 编译；修改源码后先重新编译，再执行同一命令会安装新产物。程序和资源会持久保存，更新保留存档。`--app` 调试模式会直接准备本地字体、跳过首次联网准备；不指定 `--app` 则保持正常首次开机流程。需要隔离调试数据时添加 `--state <目录>`。
+在 APP 工程当前目录，可写 `--app .`；仅含内嵌资源的包不需要 `--resources`。不带 `--build` 的此命令使用已有构建产物，不自动调用 SDK 编译；修改源码后先重新编译，再执行同一命令会安装新产物。程序和资源会持久保存，更新保留存档。`--app` 调试模式会直接准备本地字体、跳过首次联网准备；不指定 `--app` 则保持正常首次开机流程。需要隔离调试数据时添加 `--state <目录>`。
 
 ## 操作和导出
 
