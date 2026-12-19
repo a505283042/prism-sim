@@ -26,3 +26,13 @@ class FirmwarePathTests(unittest.TestCase):
             bundled = root / 'resources/firmware'
             bundled.mkdir(parents=True)
             self.assertEqual(runtime_firmware(root), bundled)
+
+    def test_legacy_firmware_is_never_selected_implicitly(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {}, clear=True):
+            base = Path(folder)
+            root = base / 'prism-sim'
+            root.mkdir()
+            flux = base / 'aster-firmware/systems/zephyr/ui/launcher/flux.c'
+            flux.parent.mkdir(parents=True)
+            flux.touch()
+            self.assertEqual(select_firmware(root), (base / 'PrismOS').resolve())
