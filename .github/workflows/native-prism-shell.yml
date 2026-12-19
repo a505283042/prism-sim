@@ -78,6 +78,7 @@ jobs:
         working-directory: prism-sim
         env:
           QT_QPA_PLATFORM: offscreen
+          PRISM_SIM_EXTERNAL_THEME_POC: '1'
           PRISM_SIM_S31_GUI_PROJECT: ${{ github.workspace }}/prism-sdk/apps/game.2048
           PRISM_SIM_S31_GUI_SDK: ${{ github.workspace }}/prism-sdk
         run: python -m unittest discover -s desktop -p test_s31_qt.py -v

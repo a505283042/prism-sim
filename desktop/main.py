@@ -294,7 +294,7 @@ class Window(QMainWindow):
         self.bootstrap = None
         self.installing_bootstrap = False
         self.startup_app = getattr(args, 'app', None)
-        self.debug_mode = bool(self.startup_app)
+        self.debug_mode = bool(self.startup_app or getattr(args, 'theme_poc', False))
         self.import_busy = False
         self.import_serial = 0
         self.import_request = None

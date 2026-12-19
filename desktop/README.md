@@ -109,7 +109,7 @@ $state = Join-Path $PWD 'state\p1-4-1a'
 $theme = Join-Path $state 'fakepod-s31\shared\sd\aster\themes\prism.preview\desktop'
 New-Item -ItemType Directory -Force $theme | Out-Null
 Copy-Item .\desktop\fixtures\external-theme\layout.json (Join-Path $theme 'layout.json')
-.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --seed-local --theme-poc
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --theme-poc
 ```
 
-首次配置完成后，安装一个现有 WASM APP，再用列表启动、主页返回。外部布局采用 schema 1 的受限 JSON，支持时钟、分页 APP 列表、返回 FLUX 和可选标题、颜色及组件顺序；仅为 460×460 预览。重新启动或重新挂载主题读取布局；无效、缺失文件回退 FLUX。预览文件仅是本机开发夹具，不是生产主题安装包，不运行脚本，不包含字体，也未接入商城或物理设备。Linux CI 使用真实 LVGL 核心测试文件驱动布局、点击启动事件、H/R 前后台交接、持久化及失败回退。
+预览模式使用本地固件系统字体，无需先安装商城。安装一个现有 WASM APP，再用列表启动、主页返回。外部布局采用 schema 1 的受限 JSON，支持时钟、分页 APP 列表、返回 FLUX 和可选标题、颜色及组件顺序；仅为 460×460 预览。重新启动或重新挂载主题读取布局；无效、缺失文件回退 FLUX。预览文件仅是本机开发夹具，不是生产主题安装包，不运行脚本，不包含字体，也未接入商城或物理设备。Linux CI 使用真实 LVGL 核心测试文件驱动布局、点击启动事件、H/R 前后台交接、持久化及失败回退。
