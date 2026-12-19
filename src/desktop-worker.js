@@ -81,7 +81,11 @@ function boot(port, options) {
         else if (m.type === 'volume') {
           host.volume = Math.max(0, Math.min(100, m.volume | 0));
           host.send({ type: 'audio', op: 'volume', volume: host.volume });
-        } else host.input(m);
+        } else {
+          if (m.type === 'media-feedback' && m.epoch === options.mediaEpoch)
+            options.mediaState = m.snapshot;
+          host.input(m);
+        }
       } catch (e) {
         home(e);
       }

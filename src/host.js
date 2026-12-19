@@ -13,6 +13,7 @@ const { createCanvas, textFont, decodeImage, to565, from565, execGraphics, disca
 const { MemoryFS } = require('./memory-fs');
 const { validRelative } = require('./package');
 const { getDeviceProfile } = require('./device-profiles');
+const { PlayerAbi } = require('./media-player');
 // Public ABI triple is the reviewed contract, single-sourced from the snapshot;
 // the packed form feeds aster_system_get_abi_version (0x00MMmmPP).
 const compat = require('./sdk-compat.json');
@@ -151,6 +152,9 @@ class Host {
       this.features.add(21);
       this.features.add(22);
     }
+    // Desktop media is an actual service supplied by Qt, not board metadata.
+    if (options.mediaPlayer && options.state && !options.noAudio &&
+        !options.clock && this.deviceProfile.id === 'fakepod-s31') this.features.add(FEATURES['media-player']);
     for (const name of options.missingFeatures || []) this.features.delete(FEATURES[name]);
     this.volume = 70;
     this.audio = { state: 0, total: 0, bytes: 0, position: 0, started: this.now() };
@@ -175,6 +179,8 @@ class Host {
     this.screen = this.createNativeCanvas(this.width, this.height, 'screen');
     this.presentCount = 0;
     this.send = options.send || (() => {});
+    this.player = this.features.has(FEATURES['media-player']) && options.mediaPlayer
+      ? new PlayerAbi(this, options.mediaState) : null;
     const unavailable = this.launchRestriction(this.manifest);
     if (unavailable) throw Error(unavailable);
   }
@@ -395,8 +401,8 @@ class Host {
         this.bytes(p + 120, 8).writeBigUInt64LE(flags);
         return 0;
       },
-      aster_player_get_info: () => E.UNSUPPORTED,
-      aster_player_control: () => E.UNSUPPORTED,
+      aster_player_get_info: (p, n) => this.player ? this.player.info(p, n) : E.UNSUPPORTED,
+      aster_player_control: (p, n) => this.player ? this.player.control(p, n) : E.UNSUPPORTED,
       aster_player_bt_list: () => E.UNSUPPORTED,
       aster_system_has_feature: bit => (this.features.has(bit) ? 1 : 0),
       aster_app_exit: code => {
@@ -1038,6 +1044,10 @@ class Host {
     }
   }
   input(msg) {
+    if (msg.type === 'media-feedback') {
+      this.player?.feedback(msg);
+      return;
+    }
     if (msg.type === 'audio-feedback') {
       this.audioFeedback(msg);
       return;

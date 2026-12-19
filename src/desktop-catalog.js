@@ -26,7 +26,8 @@ class DesktopCatalog {
     return this.entries.map(e => {
       const dir = this.generation(e),
         pkg = loadPackage(path.join(dir, 'app.wasm'));
-      this.readAssets(path.join(dir, 'assets'), pkg.assets);
+      pkg.assetRoot = path.join(dir, 'assets');
+      this.readAssets(pkg.assetRoot, pkg.assets);
       return pkg;
     });
   }

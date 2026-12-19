@@ -15,7 +15,7 @@ import tempfile
 import time
 import unittest
 from types import SimpleNamespace
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 from PySide6.QtCore import QProcess
 from main import Window, ROOT, parse_args
 
@@ -41,6 +41,43 @@ def pump(seconds):
 
 
 class WindowTests(unittest.TestCase):
+    def test_fakepod_s31_virtual_imu_shake_injects_sensor_samples(self):
+        with tempfile.TemporaryDirectory(
+            prefix='imu-window-test-', dir=ROOT / 'build'
+        ) as folder:
+            args = SimpleNamespace(
+                profile='fakepod-s31',
+                width=None,
+                height=None,
+                state=folder,
+                wsl='Ubuntu-22.04',
+                smoke=True,
+                seed_local=True,
+                title='Virtual IMU integration test',
+            )
+            window = Window(args)
+            sent = []
+            window.send_bridge = lambda message: sent.append(message)
+            try:
+                self.assertEqual(window.profile['board'], 'fakepod-s31')
+                self.assertEqual(window.profile['width'], 460)
+                window.open_imu_dialog()
+                shake = next(
+                    button for button in window.imu_dialog.findChildren(QPushButton)
+                    if button.text() == '摇动一次'
+                )
+                shake.click()
+                pump(0.5)
+                samples = [m for m in sent if m.get('type') == 'sensor']
+                self.assertGreaterEqual(len(samples), 5)
+                self.assertTrue(any(abs(m['accel'][0]) > 10 for m in samples))
+                self.assertTrue(any(abs(m['gyro'][2]) > 500 for m in samples))
+                self.assertEqual(samples[-1]['accel'], [0.0, 0.0, 9.80665])
+                self.assertEqual(samples[-1]['gyro'], [0.0, 0.0, 0.0])
+            finally:
+                window.close()
+                APP.processEvents()
+
     def test_physical_profile_names_and_legacy_aliases(self):
         from main import PROFILES
 

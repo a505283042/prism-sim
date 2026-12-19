@@ -32,6 +32,7 @@ from PySide6.QtGui import (
     QShortcut,
     QCloseEvent,
     QFontDatabase,
+    QDesktopServices,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -49,6 +50,10 @@ from PySide6.QtWidgets import (
     QSplitter,
     QFrame,
     QInputDialog,
+    QMenu,
+    QDialog,
+    QDoubleSpinBox,
+    QFormLayout,
 )
 from bootstrap import Bootstrap
 from recording import AudioTracks
@@ -56,6 +61,7 @@ from install_dialog import InstallDialog
 from device_profiles import fakepod_profile, bridge_profile_options
 from firmware_paths import runtime_firmware
 from app_build import compile_project
+from system_media import SystemMedia
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
 FIRMWARE_ROOT = runtime_firmware(ROOT)
@@ -69,6 +75,16 @@ def distribution():
 
 
 PROFILES = {
+    'fakepod-s31': {
+        'label': 'FakePod Nano Pro · ESP32-S31 · CO5300 · 460 × 460',
+        'width': 460,
+        'height': 460,
+        'board': 'fakepod-s31',
+        'arch': 3,
+        'soc': 'esp32-s31',
+        'touch': 2,
+        'target': 'riscv',
+    },
     'osptek-p4': {
         'label': '鱼鹰光电 P4C5 · ST7102 · 480 × 480',
         'width': 480,
@@ -277,6 +293,14 @@ class Window(QMainWindow):
         self.music_buffers.audioBufferReceived.connect(self.capture_music)
         self.music.durationChanged.connect(self.music_duration)
         self.music.mediaStatusChanged.connect(self.music_status)
+        # System-owned virtual media service
+        self.media_epoch = 0
+        self.system_media = SystemMedia(self, self.send_bridge, self.log)
+        # Virtual IMU state
+        self.imu_accel = [0.0, 0.0, 9.80665]
+        self.imu_gyro = [0.0, 0.0, 0.0]
+        self.imu_dialog = None
+        self.imu_shake_step = 0
         self.screen = Screen()
         self.screen.touched.connect(self.touch)
         self.logs = QPlainTextEdit()
@@ -307,16 +331,24 @@ class Window(QMainWindow):
         toolbar.addWidget(self.button('应用尺寸', self.apply_geometry))
         toolbar.addWidget(self.zoom)
         toolbar.addStretch()
+        self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
         self.install_button = self.button('安装 APP', self.import_app)
+        self.media_button = QPushButton('音乐')
+        media_menu = QMenu(self.media_button)
+        media_menu.addAction('打开虚拟曲库目录', self.open_music_folder)
+        media_menu.addAction('停止后台音乐', self.system_media.stop)
+        self.media_button.setMenu(media_menu)
         self.shot_button = self.button('截图', self.screenshot_dialog)
         self.record_button = self.button('录屏', self.record_dialog)
         self.record_button.setToolTip(
             '导出原始屏幕画面及模拟器内的系统音效、APP 音效和背景音乐为 MP4'
         )
         for button in [
+            self.imu_button,
             self.home_button,
             self.install_button,
+            self.media_button,
             self.shot_button,
             self.record_button,
             self.button('日志', lambda: self.logs.setVisible(not self.logs.isVisible())),
@@ -378,6 +410,112 @@ class Window(QMainWindow):
         button.clicked.connect(action)
         return button
 
+    def send_imu_sample(self, accel=None, gyro=None):
+        if accel is not None:
+            self.imu_accel = [float(v) for v in accel]
+        if gyro is not None:
+            self.imu_gyro = [float(v) for v in gyro]
+        self.send_bridge({
+            'type': 'sensor',
+            'accel': self.imu_accel,
+            'gyro': self.imu_gyro,
+        })
+        if self.imu_dialog:
+            self.imu_dialog.setWindowTitle(
+                '虚拟 IMU · 加速度 ' + ', '.join(f'{v:.2f}' for v in self.imu_accel)
+                + ' m/s²'
+            )
+
+    def open_imu_dialog(self):
+        if self.imu_dialog and self.imu_dialog.isVisible():
+            self.imu_dialog.raise_()
+            self.imu_dialog.activateWindow()
+            return
+        dialog = QDialog(self)
+        self.imu_dialog = dialog
+        dialog.setWindowTitle('虚拟 IMU · ESP32-S31')
+        dialog.setMinimumWidth(390)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel(
+            '将传感器样本注入当前 APP。加速度单位 m/s²（静止时 Z≈9.81），'
+            '角速度单位 °/s。'
+        )
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        form = QFormLayout()
+        controls = {}
+        for group, names, values, limits in [
+            ('加速度', ('X', 'Y', 'Z'), self.imu_accel, (-20.0, 20.0)),
+            ('角速度', ('X', 'Y', 'Z'), self.imu_gyro, (-2000.0, 2000.0)),
+        ]:
+            for axis, value in zip(names, values):
+                spin = QDoubleSpinBox(dialog)
+                spin.setRange(*limits)
+                spin.setDecimals(2)
+                spin.setSingleStep(0.25 if group == '加速度' else 10.0)
+                spin.setSuffix(' m/s²' if group == '加速度' else ' °/s')
+                spin.setValue(value)
+                form.addRow(f'{group} {axis}', spin)
+                controls[(group, axis)] = spin
+
+        def changed(_value=None):
+            self.send_imu_sample(
+                [controls[('加速度', a)].value() for a in ('X', 'Y', 'Z')],
+                [controls[('角速度', a)].value() for a in ('X', 'Y', 'Z')],
+            )
+
+        for spin in controls.values():
+            spin.valueChanged.connect(changed)
+        layout.addLayout(form)
+        actions = QHBoxLayout()
+        shake = self.button('摇动一次', lambda: self.start_imu_shake(controls))
+        reset = self.button('恢复水平', lambda: self.reset_imu(controls))
+        actions.addWidget(shake)
+        actions.addWidget(reset)
+        layout.addLayout(actions)
+        close = self.button('关闭', dialog.accept)
+        layout.addWidget(close)
+        dialog.finished.connect(lambda: setattr(self, 'imu_dialog', None))
+        dialog.show()
+        self.send_imu_sample()
+
+    def reset_imu(self, controls):
+        values = {
+            ('加速度', 'X'): 0.0, ('加速度', 'Y'): 0.0, ('加速度', 'Z'): 9.80665,
+            ('角速度', 'X'): 0.0, ('角速度', 'Y'): 0.0, ('角速度', 'Z'): 0.0,
+        }
+        for key, value in values.items():
+            controls[key].setValue(value)
+        self.send_imu_sample([0.0, 0.0, 9.80665], [0.0, 0.0, 0.0])
+
+    def start_imu_shake(self, controls):
+        # A short deterministic acceleration/rotation burst, then settle at rest.
+        samples = [
+            ([18.0, 0.0, 5.0], [0.0, 0.0, 900.0]),
+            ([-18.0, 0.0, 14.0], [0.0, 0.0, -900.0]),
+            ([0.0, 17.0, 6.0], [850.0, 0.0, 0.0]),
+            ([0.0, -17.0, 13.0], [-850.0, 0.0, 0.0]),
+            ([0.0, 0.0, 9.80665], [0.0, 0.0, 0.0]),
+        ]
+        self.imu_shake_step = 0
+
+        def apply_next():
+            if self.imu_dialog is None or not self.imu_dialog.isVisible():
+                return
+            if self.imu_shake_step >= len(samples):
+                return
+            accel, gyro = samples[self.imu_shake_step]
+            self.imu_shake_step += 1
+            for axis, value in zip(('X', 'Y', 'Z'), accel):
+                controls[('加速度', axis)].setValue(value)
+            for axis, value in zip(('X', 'Y', 'Z'), gyro):
+                controls[('角速度', axis)].setValue(value)
+            self.send_imu_sample(accel, gyro)
+            if self.imu_shake_step < len(samples):
+                QTimer.singleShot(70, apply_next)
+
+        apply_next()
+
     def log(self, message):
         if message.strip():
             self.logs.appendPlainText(message.strip())
@@ -419,6 +557,10 @@ class Window(QMainWindow):
 
     def configure_bridge(self):
         profile = self.profile
+        self.media_epoch += 1
+        enabled = self.profile_key == 'fakepod-s31' and not getattr(self.args, 'no_media_player', False)
+        self.system_media.configure(self.state(), self.media_epoch, enabled)
+        self.media_button.setEnabled(enabled)
         self.send_bridge(
             {
                 'type': 'configure',
@@ -429,6 +571,9 @@ class Window(QMainWindow):
                     'network': True,
                     'wifi': True,
                     'noAudio': False,
+                    'mediaPlayer': enabled,
+                    'mediaEpoch': self.media_epoch,
+                    'mediaState': dict(self.system_media.info),
                     **bridge_profile_options(self.profile_key, profile),
                     'networkCA': str(distribution()[1]),
                     'firmwareFonts': str(self.sd() / 'aster/fonts'),
@@ -595,6 +740,7 @@ class Window(QMainWindow):
                 elif action == 'volume':
                     volume = max(0, min(100, int(value)))
                     self.music_output.setVolume(volume / 100)
+                    self.system_media.set_volume(volume)
                     self.send_bridge({'type': 'volume', 'volume': volume})
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
@@ -732,6 +878,8 @@ class Window(QMainWindow):
                 self.error('安装失败：' + message['message'])
         elif kind == 'audio':
             self.audio_message(message)
+        elif kind == 'media-command':
+            self.system_media.command(message)
 
     def flush_audio(self):
         if self.pcm_io and self.pcm_queue:
@@ -811,6 +959,7 @@ class Window(QMainWindow):
         elif op == 'volume':
             self.native_command(f"W {message['volume']}")
             self.music_output.setVolume(message['volume'] / 100)
+            self.system_media.set_volume(message['volume'])
 
     def music_duration(self, duration):
         if self.music_session and duration > 0:
@@ -853,6 +1002,12 @@ class Window(QMainWindow):
             return
         gain = 0 if self.music_output.isMuted() else self.music_output.volume()
         self.record_audio.add('music', bytes(buffer.constData()), gain=gain)
+
+    def open_music_folder(self):
+        if self.system_media.enabled:
+            folder = self.state() / 'shared/music'
+            folder.mkdir(parents=True, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
     def start_app(self, id):
         if self.active:
@@ -1216,6 +1371,7 @@ class Window(QMainWindow):
         if self.bootstrap:
             self.bootstrap.cancel.set()
         self.audio_timer.stop()
+        self.system_media.close()
         self.music_session = None
         self.music.stop()
         self.music.setSource(QUrl())
@@ -1241,6 +1397,7 @@ def parse_args(argv=None):
     parser.add_argument('--title')
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
     parser.add_argument(
         '--seed-local',
         action='store_true',

@@ -26,6 +26,16 @@ S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Pro
 
 新 Windows 入口默认选择 FakePod Nano Pro（S31）；原 `aster-desktop.cmd` 和 ABI、APP ID 保持兼容。`--build` 通过相邻 Prism SDK 生成独立 WASM 包，不覆盖真机正式 `dist`。详细前提、外置资源和错误处理见 [S31 APP 开发工作流](docs/S31-APP-DEV-WORKFLOW.zh-CN.md)。
 
+## S31 HiFiPlayer 调试
+
+S31 Qt 桌面默认启用独立系统媒体服务，使用电脑的 Qt 音频后端真实播放本地 MP3/WAV/FLAC。把音乐（可含同名 LRC 和封面）放入 `state/desktop/fakepod-s31/shared/music/`，或在工具栏“音乐”中打开虚拟曲库目录。SDK APP 源码使用原有 ABI 4.5 的 `aster_player_*` 接口，无需改写 HiFiPlayer：
+
+```powershell
+.\prism-desktop.cmd --wsl Ubuntu --build --app ..\prism-apps\HiFiPlayer
+```
+
+HOME 后系统媒体继续播放当前曲目，并按系统队列模式自动续播，重新打开 APP 时接收当前播放状态；“音乐 → 停止后台音乐”可主动停止。系统队列支持顺序、全部循环、单曲循环、随机四种模式（`SET_QUEUE_MODE`/`reserved[3]`），模式持久化到设备卡 `system-media-queue`；`NEXT`/`PREVIOUS` 也由系统队列处理。切换设备/重新应用尺寸、关闭模拟器会停止。使用 `--no-media-player` 可关闭此服务；独立 Node/replay Host 不启用。无真实蓝牙设备、硬解、I2S 或频谱仿真，禁止用桌面性能代替真机。详情见 [S31 系统媒体服务](docs/S31-MEDIA-PLAYER.zh-CN.md)。
+
 ## 单独运行 APP
 
 命令行主机需要 Node.js 22 及依赖。以下示例只执行包中的 WASM，并把第 120 帧写入 PNG，适合自动化验证：

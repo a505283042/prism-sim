@@ -33,9 +33,20 @@ const GENERIC = Object.freeze({
 
 // Shared plain device metadata for CLI and the Python desktop picker.
 const s31 = require('./fakepod-s31-profile.json');
+
 const FAKEPOD_S31 = Object.freeze({
   ...s31,
-  display: { ...s31.display, supportedFormats: BigInt(s31.display.supportedFormats) },
+  features: [
+    ...new Set([
+      ...(s31.features || []),
+      'accelerometer',
+      'gyroscope'
+    ])
+  ],
+  display: {
+    ...s31.display,
+    supportedFormats: BigInt(s31.display.supportedFormats)
+  },
   // Host-side transaction guard only; not physical S31 SRAM/PSRAM simulation.
   graphics: {
     frameMaxPixels: s31.width * s31.height,

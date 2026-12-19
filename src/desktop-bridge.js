@@ -90,6 +90,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
         registry = new DesktopCatalog(options.state);
         registry.uninstall(m.id);
         announce();
+      } else if (m.type === 'media-feedback') {
+        // Qt owns this card's session even when no application worker exists.
+        if (options?.mediaPlayer && m.epoch === options.mediaEpoch) {
+          options.mediaState = m.snapshot;
+          if (worker) worker.postMessage(m);
+        }
       } else if (m.type === 'start') start(m.id);
       else if (m.type === 'home') await home();
       else if (m.type === 'quit') {

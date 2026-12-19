@@ -21,6 +21,7 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 
 ## 设备与虚拟 SD 卡
 
+- FakePod S31：460×460、RISC-V、CO5300、虚拟加速度计与陀螺仪。
 - P4：480×480、RISC-V 商城目录、最多五触点。
 - lckfb：240×320、Xtensa 商城目录、最多两触点。APP 声明横屏时自动交换宽高，退出后恢复桌面方向。
 - FakePod Nano Pro：460×460、RISC-V、两触点模拟夹具。Qt APP 子进程通过命名 Profile 复用 standalone S31 Host 的身份、能力和 GFX 预算。原生核心已接入 PrismOS 公共 UI Shell，并通过 Linux Qt offscreen 联合验收；Windows 可见窗口及 2048 APP 本机交互已由用户确认通过。
@@ -63,9 +64,19 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 
 在 APP 工程当前目录，可写 `--app .`；仅含内嵌资源的包不需要 `--resources`。不带 `--build` 的此命令使用已有构建产物，不自动调用 SDK 编译；修改源码后先重新编译，再执行同一命令会安装新产物。程序和资源会持久保存，更新保留存档。`--app` 调试模式会直接准备本地字体、跳过首次联网准备；不指定 `--app` 则保持正常首次开机流程。需要隔离调试数据时添加 `--state <目录>`。
 
+## S31 HiFiPlayer 调试
+
+S31 Qt 桌面默认启用独立系统媒体服务，使用电脑的 Qt 音频后端真实播放本地 MP3/WAV/FLAC。把音乐（可含同名 LRC 和封面）放入 `state/desktop/fakepod-s31/shared/music/`，或在工具栏“音乐”中打开虚拟曲库目录。SDK APP 源码使用原有 ABI 4.5 的 `aster_player_*` 接口，无需改写 HiFiPlayer：
+
+```powershell
+.\prism-desktop.cmd --wsl Ubuntu --build --app ..\prism-apps\HiFiPlayer
+```
+
+HOME 后系统媒体继续播放当前曲目，并按系统队列模式自动续播，重新打开 APP 时接收当前播放状态；“音乐 → 停止后台音乐”可主动停止。系统队列支持顺序、全部循环、单曲循环、随机四种模式（`SET_QUEUE_MODE`/`reserved[3]`），模式持久化到设备卡 `system-media-queue`；`NEXT`/`PREVIOUS` 也由系统队列处理。切换设备/重新应用尺寸、关闭模拟器会停止。使用 `--no-media-player` 可关闭此服务；独立 Node/replay Host 不启用。无真实蓝牙设备、硬解、I2S 或频谱仿真，禁止用桌面性能代替真机。详情见 [S31 系统媒体服务](../docs/S31-MEDIA-PLAYER.zh-CN.md)。
+
 ## 操作和导出
 
-鼠标模拟单指；Windows 触屏提供多指事件。松手、失焦时释放触点。Launcher 的滑动、拉开应用和下拉设置沿用固件手势逻辑。工具栏“主页”或 Escape 可退出 APP；“日志”显示运行错误和 APP 输出。
+鼠标模拟单指；Windows 触屏提供多指事件。松手、失焦时释放触点。Launcher 的滑动、拉开应用和下拉设置沿用固件手势逻辑。工具栏“虚拟 IMU”可实时调整三轴加速度（m/s²）和角速度（°/s），并触发一次摇动样本序列或恢复水平；样本通过现有 sensor 输入消息注入运行中的 APP，`aster_imu_read`、`aster_accel_read`、`aster_gyro_read` 可读取。工具栏“主页”或 Escape 可退出 APP；“日志”显示运行错误和 APP 输出。
 
 “截图”导出原始屏幕分辨率 PNG；“录屏”导出 30 FPS H.264 + AAC 立体声 MP4，仅录制屏幕内容，不含工具栏。快捷键 Ctrl+Shift+S / Ctrl+Shift+R。音轨包含模拟器内的系统提示音、APP 音效和背景音乐，遵循系统音量、音乐暂停和跳转；不会采集麦克风或电脑其他程序的声音。没有声音输出设备时也可录制内部音频。
 
@@ -80,10 +91,10 @@ node --test test/*.test.js
 
 窗口集成测试在 Qt offscreen 环境启动真实 EXE 和 APP 子进程，验证 P4/lckfb 卡隔离、TouchTest 第五触点、返回桌面、自定义尺寸、PNG 和 MP4 导出。音频测试同时播放背景音乐和原生混音器音效，验证重采样、暂停/恢复、导出 AAC 音轨、两路测试频率以及音画时长；还检查静音间隔、音量和时间轴。产物在 `build/desktop-artifacts/`。首次下载测试验证续传、损坏拒绝和 HTTPS 降级拒绝。
 
-这是系统 UI 与 APP 行为模拟器，不是 ESP32 CPU/内核模拟器。电脑 FPS、内存和下载速度不能代表实机；Wi-Fi、IMU、相机及引脚时序也不属于硬件仿真。Wi-Fi 页展示虚拟状态，真实请求使用电脑网络；音频输出设备和系统字体之外的自带位图、解码结果也可能存在平台差异。安装事务使用桌面文件系统，本地导入的进度和结果使用 Qt 窗口，商城内发起的安装阶段仍显示在工具栏状态栏，尚未复用实机的完整安装详情页。首次开机下载页则复用实机 UI。
+这是系统 UI 与 APP 行为模拟器，不是 ESP32 CPU/内核模拟器。电脑 FPS、内存和下载速度不能代表实机；Wi-Fi、相机及引脚时序也不属于硬件仿真。虚拟 IMU 提供可重复的软件传感器输入，不模拟真实 MEMS 噪声、采样抖动、姿态融合或物理运动。Wi-Fi 页展示虚拟状态，真实请求使用电脑网络；音频输出设备和系统字体之外的自带位图、解码结果也可能存在平台差异。安装事务使用桌面文件系统，本地导入的进度和结果使用 Qt 窗口，商城内发起的安装阶段仍显示在工具栏状态栏，尚未复用实机的完整安装详情页。首次开机下载页则复用实机 UI。
 
 2026-11-14：配套接口固件已分别在 P4/IDF、lckfb/Zephyr 烧录，自检和 OBS 商城目录加载通过，用户确认两块板的画面、文字和触摸正常。
 
 
-板型配置使用 `--profile osptek-p4`（鱼鹰光电 P4C5，ST7102，480×480）与 `--profile lckfb-s3`（立创 ESP32-S3 实战派，240×320），以及 `--profile fakepod-s31`（FakePod Nano Pro，460×460）。旧 `p4`、`lckfb` 参数仍是这些具体板型的兼容别名，不能用于代表同芯片的新板。
+板型配置使用 `--profile fakepod-s31`（FakePod Nano Pro，ESP32-S31，CO5300，460×460）、`--profile osptek-p4`（鱼鹰光电 P4C5，ST7102，480×480）与 `--profile lckfb-s3`（立创 ESP32-S3 实战派，240×320）。旧 `p4`、`lckfb` 参数仍是这些具体板型的兼容别名，不能用于代表同芯片的新板。
 共享 Launcher 的可选电源接口由桌面后端链接；桌面尚未实现的电源/蓝牙能力不对界面宣称支持。
