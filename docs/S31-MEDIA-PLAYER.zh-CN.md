@@ -7,7 +7,7 @@
 - **APP / WASM**：原有 `aster_player_get_info/control/bt_list` 三个导入，Player Info 800 字节、Request 272 字节；仅在 S31 Qt 的实际媒体后端启用时宣告 feature 23（media-player）。
 - **Node Host**：验证版本、结构长度、控制请求、虚拟路径、实际文件及权限，返回 ABI 状态；不把宿主文件路径暴露给 WASM。使用请求 ID 隔离旧反馈，拒绝越权目录及不支持的操作。仅允许 `/music/` 和安装包 `/assets/` 中的 MP3/WAV/FLAC。
 - **桌面 Bridge**：持有当前媒体状态快照，向 APP worker 转发反馈；APP 退出后继续接收并缓存，再次进入 APP 时带入当前状态。设备卡重新配置清空会话，旧配置 epoch 不生效。
-- **Qt SystemMedia**：系统生命周期拥有独立 QMediaPlayer、QAudioOutput 和 PCM 解码缓冲，真实播放电脑上的音乐文件；暂停、恢复、停止、定位、播放进度、时长、基础元数据及解码错误反馈给 WASM。WAV/FLAC 源采样率、位宽和声道来自头部，MP3 源位宽未知时保持 0。与游戏 BGM/SFX 分开，不随 APP HOME 停止。
+- **Qt SystemMedia**：系统生命周期拥有独立 QMediaPlayer、QAudioOutput 和 PCM 解码缓冲，真实播放电脑上的音乐文件；暂停、恢复、停止、定位、播放进度、时长、基础元数据及解码错误反馈给 WASM。PCM 解码缓冲固定为 48 kHz 立体声 S16LE，录屏时交给桌面混音器；WAV/FLAC 源采样率、位宽和声道来自头部，MP3 采样率和声道来自帧头（源位宽未知时保持 0）。与游戏 BGM/SFX 分开，不随 APP HOME 停止。
 
 报告 WAV、FLAC、system-output、AUTO_NEXT 与 QUEUE_MODE 五个 capability；仍不假报蓝牙或频谱。系统队列由 Qt SystemMedia 持有：支持顺序、全部循环、单曲循环、随机四种模式（`reserved[3]` 回报当前模式，`SET_QUEUE_MODE` 切换并持久化到设备卡 `system-media-queue`），`NEXT`/`PREVIOUS` 与曲目自然结束自动续播都走同一套队列；APP 在前台或返回桌面后均生效，重开 APP 时接续当前曲目与模式。播放列表优先读取 HiFiPlayer 校验通过的 HIF2 曲库，缺失时回退扫描 `shared/music`。音频实际输出能力受 Qt/FFmpeg 与 Windows 音频设备影响，不代表 S31 解码器或 DAC 能力。
 
@@ -22,7 +22,7 @@ cd D:\ESP32\prism-sim
 
 默认曲库为 `D:\ESP32\prism-sim\state\desktop\fakepod-s31\shared\music`，也可点工具栏“音乐 → 打开虚拟曲库目录”。拷贝音乐到这里（支持 APP 自身递归曲库扫描），同目录放同名 LRC 和封面。重新扫描由 HiFiPlayer 提供。启动时不自动播放，按播放键开始；HOME 后仍播放，工具栏可停止。使用 `--state <路径>` 可隔离测试卡。
 
-首次安装、启动、封面及歌词渲染仍走真实 APP。现有 Windows 原生 Core 无须重编；SDK 编译生成独立模拟器 WASM 包。独立 Node CLI、确定性回放与其他设备 Profile 仍保持原先未实现 media-player 的契约。暂未把 SystemMedia 音轨混入既有录屏；录屏的 BGM/SFX 功能不变。
+首次安装、启动、封面及歌词渲染仍走真实 APP。现有 Windows 原生 Core 无须重编；SDK 编译生成独立模拟器 WASM 包。独立 Node CLI、确定性回放与其他设备 Profile 仍保持原先未实现 media-player 的契约。录屏时 SystemMedia 通过独立的 `QAudioBufferOutput` 输出 48 kHz 立体声 S16LE PCM，按系统媒体音量写入独立音轨，并与系统提示音、APP 音效及旧背景音乐一起混入 MP4 的 AAC 音轨；暂停和停止期间保留静音间隔，自动下一首会继续录制。
 
 ## 验收
 

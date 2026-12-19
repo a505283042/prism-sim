@@ -16,8 +16,10 @@ import time
 import unittest
 from types import SimpleNamespace
 from PySide6.QtWidgets import QApplication, QPushButton
-from PySide6.QtCore import QProcess
-from main import Window, ROOT, parse_args
+from PySide6.QtCore import QPointF, QProcess
+from PySide6.QtGui import QColor, QImage
+from main import Screen, Window, ROOT, parse_args
+from system_media import SystemMedia, PLAY, ENDED, ERROR, source_audio_format
 
 APP = QApplication.instance() or QApplication([])
 ARTIFACTS = ROOT / 'build/desktop-artifacts'
@@ -38,6 +40,79 @@ def pump(seconds):
     while time.monotonic() < end:
         APP.processEvents()
         time.sleep(0.01)
+
+
+class ScreenTests(unittest.TestCase):
+    def test_fractional_system_dpi_keeps_integer_physical_screen_zoom(self):
+        screen = Screen()
+        screen.pixel_ratio = lambda: 1.5
+        image = QImage(460, 460, QImage.Format.Format_RGB32)
+        image.fill(QColor('#ffffff'))
+        screen.set_image(image)
+        screen.resize(2000, 2000)
+        for zoom in (1, 2, 3):
+            screen.zoom = zoom
+            physical, ratio = screen.physical_rect()
+            self.assertEqual(ratio, 1.5)
+            self.assertEqual((physical.width(), physical.height()), (460 * zoom, 460 * zoom))
+            area = screen.rect_on_widget()
+            self.assertAlmostEqual(area.width(), 460 * zoom / 1.5, places=4)
+            self.assertAlmostEqual(area.height(), 460 * zoom / 1.5, places=4)
+            self.assertEqual(
+                screen.position(QPointF(area.x() + 1e-6, area.y() + 1e-6)), (0, 0)
+            )
+            self.assertEqual(
+                screen.position(QPointF(area.right() - 1e-6, area.bottom() - 1e-6)),
+                (459, 459),
+            )
+
+
+class SystemMediaRecordingTests(unittest.TestCase):
+    def test_system_media_pcm_is_48k_stereo_s16_for_recording(self):
+        with tempfile.TemporaryDirectory(prefix='system-pcm-test-', dir=ROOT / 'build') as folder:
+            root = Path(folder)
+            music = root / 'shared/music'
+            music.mkdir(parents=True)
+            tone = array('h', (int(3000 * math.sin(2 * math.pi * 440 * i / 44100))
+                               for i in range(44100 // 3)))
+            path = music / 'tone.wav'
+            with wave.open(str(path), 'wb') as file:
+                file.setnchannels(1)
+                file.setsampwidth(2)
+                file.setframerate(44100)
+                file.writeframes(tone.tobytes())
+            chunks = []
+            media = SystemMedia(
+                None, lambda message: None, lambda message: None,
+                lambda data, gain: chunks.append((data, gain)),
+            )
+            try:
+                media.configure(root, 1, True)
+                media.set_volume(50)
+                media.command({
+                    'epoch': 1, 'request': 'r1', 'command': PLAY,
+                    'path': '/music/tone.wav', 'file': str(path), 'value': 3,
+                })
+                until(lambda: media.info['state'] in (ENDED, ERROR), 10)
+                pcm = b''.join(data for data, _ in chunks)
+                self.assertGreater(len(pcm), 48000 * 4 // 5)
+                self.assertEqual(len(pcm) % 4, 0)
+                self.assertTrue(all(gain == 0.5 for _, gain in chunks))
+                samples = array('h')
+                samples.frombytes(pcm)
+                self.assertTrue(any(abs(value) > 100 for value in samples))
+                self.assertEqual(media.info['rate'], 44100)
+                self.assertEqual(media.info['bits'], 16)
+                self.assertEqual(media.info['channels'], 1)
+                self.assertGreater(media.info['decoded_buffers'], 0)
+            finally:
+                media.close()
+
+    def test_mp3_source_header_still_reports_source_rate_and_channels(self):
+        with tempfile.TemporaryDirectory(prefix='mp3-probe-', dir=ROOT / 'build') as folder:
+            path = Path(folder) / 'tone.mp3'
+            path.write_bytes(b'ID3\x03\x00\x00\x00\x00\x00\x00' + b'\xff\xfb\x90\x00' + b'\x00' * 16)
+            self.assertEqual(source_audio_format(path), {'rate': 44100, 'channels': 2})
 
 
 class WindowTests(unittest.TestCase):

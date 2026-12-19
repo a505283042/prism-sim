@@ -7,12 +7,13 @@ import time
 
 RATE = 48000
 FRAME_BYTES = 4  # S16LE, stereo
+SOURCES = ('effects', 'music', 'system')
 
 
 class AudioTracks:
     def __init__(self, directory, started):
         self.started = started
-        self.paths = {name: Path(directory) / (name + '.s16le') for name in ('effects', 'music')}
+        self.paths = {name: Path(directory) / (name + '.s16le') for name in SOURCES}
         self.files = {name: path.open('w+b') for name, path in self.paths.items()}
         self.ends = {name: 0 for name in self.paths}
         self.continuous = {name: False for name in self.paths}

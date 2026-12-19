@@ -7,7 +7,8 @@ import zlib
 
 from PySide6.QtCore import QObject, QTimer, QUrl
 from PySide6.QtMultimedia import (
-    QAudioBufferOutput, QAudioOutput, QMediaDevices, QMediaMetaData, QMediaPlayer,
+    QAudioBufferOutput, QAudioFormat, QAudioOutput, QMediaDevices, QMediaMetaData,
+    QMediaPlayer,
 )
 
 IDLE, OPENING, PLAYING, PAUSED, ENDED, ERROR, STOPPING = range(7)
@@ -40,17 +41,38 @@ def source_audio_format(file):
                 packed = int.from_bytes(b[18:26], 'big')
                 return dict(rate=(packed >> 44) & 0xfffff, channels=((packed >> 41) & 7) + 1,
                             bits=((packed >> 36) & 31) + 1)
-    except (OSError, EOFError, wave.Error):
+        if file.suffix.lower() == '.mp3':
+            with file.open('rb') as stream:
+                head = stream.read(10)
+                offset = 0
+                if len(head) == 10 and head[:3] == b'ID3':
+                    size = ((head[6] & 127) << 21) | ((head[7] & 127) << 14) \
+                        | ((head[8] & 127) << 7) | (head[9] & 127)
+                    offset = 10 + size + (10 if head[5] & 0x10 else 0)
+                stream.seek(offset)
+                data = stream.read(4096)
+            for index in range(max(0, len(data) - 3)):
+                b0, b1, b2, b3 = data[index:index + 4]
+                if b0 != 0xff or (b1 & 0xe0) != 0xe0:
+                    continue
+                version, layer = (b1 >> 3) & 3, (b1 >> 1) & 3
+                bitrate, sample = (b2 >> 4) & 15, (b2 >> 2) & 3
+                if version == 1 or layer == 0 or bitrate == 15 or sample == 3:
+                    continue
+                rate = [44100, 48000, 32000][sample] // (4 if version == 0 else 2 if version == 2 else 1)
+                return dict(rate=rate, channels=1 if (b3 >> 6) == 3 else 2)
+    except (OSError, EOFError, wave.Error, ValueError):
         pass
     return {}
 
 
 class SystemMedia(QObject):
     """Keep one decoder across APP HOME/relaunch; reset upon card reconfiguration."""
-    def __init__(self, parent, feedback, log):
+    def __init__(self, parent, feedback, log, record=None):
         super().__init__(parent)
         self.feedback = feedback
         self.log = log
+        self.record = record
         self.root = None
         self.epoch = 0
         self.enabled = False
@@ -377,7 +399,11 @@ class SystemMedia(QObject):
             self.output = QAudioOutput(player)
             self.output.setVolume(self.volume)
             player.setAudioOutput(self.output)
-        self.buffer_output = QAudioBufferOutput(player)
+        record_format = QAudioFormat()
+        record_format.setSampleRate(48000)
+        record_format.setChannelCount(2)
+        record_format.setSampleFormat(QAudioFormat.SampleFormat.Int16)
+        self.buffer_output = QAudioBufferOutput(record_format, player)
         player.setAudioBufferOutput(self.buffer_output)
         self.buffer_output.audioBufferReceived.connect(lambda b: self.decoded(player, b))
         player.playbackStateChanged.connect(lambda value: self.playback_state(player, value))
@@ -397,6 +423,16 @@ class SystemMedia(QObject):
             self.info['rate'] = max(0, fmt.sampleRate())
         if not self.info['channels']:
             self.info['channels'] = max(0, fmt.channelCount())
+        if (
+            self.record
+            and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+            and fmt.sampleRate() == 48000
+            and fmt.channelCount() == 2
+            and fmt.sampleFormat() == QAudioFormat.SampleFormat.Int16
+        ):
+            data = bytes(buffer.constData())
+            if data and len(data) % 4 == 0:
+                self.record(data, self.volume)
 
     def metadata(self, player):
         if player is not self.player:

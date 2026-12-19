@@ -5,6 +5,7 @@ import argparse
 import base64
 import json
 import hashlib
+import math
 import os
 from pathlib import Path
 import shutil
@@ -15,7 +16,7 @@ import time
 import tempfile
 import tomllib
 
-from PySide6.QtCore import Qt, QProcess, QTimer, Signal, QEvent, QSize, QUrl
+from PySide6.QtCore import Qt, QProcess, QTimer, Signal, QEvent, QRect, QRectF, QSize, QUrl
 from PySide6.QtMultimedia import (
     QAudioFormat,
     QAudioSink,
@@ -56,7 +57,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
 )
 from bootstrap import Bootstrap
-from recording import AudioTracks
+from recording import AudioTracks, SOURCES
 from install_dialog import InstallDialog
 from device_profiles import fakepod_profile, bridge_profile_options
 from firmware_paths import runtime_firmware
@@ -134,8 +135,17 @@ class Screen(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
+    def pixel_ratio(self):
+        return max(1.0, float(self.devicePixelRatioF()))
+
     def sizeHint(self):
-        return self.image.size() * self.zoom if not self.image.isNull() else QSize(480, 480)
+        if self.image.isNull():
+            return QSize(480, 480)
+        ratio = self.pixel_ratio()
+        return QSize(
+            max(1, math.ceil(self.image.width() * self.zoom / ratio)),
+            max(1, math.ceil(self.image.height() * self.zoom / ratio)),
+        )
 
     def set_image(self, image):
         changed = self.image.size() != image.size()
@@ -144,21 +154,38 @@ class Screen(QWidget):
             self.updateGeometry()
         self.update()
 
-    def rect_on_widget(self):
+    def physical_rect(self):
         if self.image.isNull():
-            return None
+            return None, 1.0
+        ratio = self.pixel_ratio()
         width = self.image.width() * self.zoom
         height = self.image.height() * self.zoom
-        from PySide6.QtCore import QRect
+        device_width = round(self.width() * ratio)
+        device_height = round(self.height() * ratio)
+        return (
+            QRect((device_width - width) // 2, (device_height - height) // 2,
+                  width, height),
+            ratio,
+        )
 
-        return QRect((self.width() - width) // 2, (self.height() - height) // 2, width, height)
+    def rect_on_widget(self):
+        physical, ratio = self.physical_rect()
+        if physical is None:
+            return None
+        return QRectF(
+            physical.x() / ratio,
+            physical.y() / ratio,
+            physical.width() / ratio,
+            physical.height() / ratio,
+        )
 
     def position(self, p):
         area = self.rect_on_widget()
         if not area:
             return None
-        x = int((p.x() - area.x()) / self.zoom)
-        y = int((p.y() - area.y()) / self.zoom)
+        scale = self.zoom / self.pixel_ratio()
+        x = int((p.x() - area.x()) / scale)
+        y = int((p.y() - area.y()) / scale)
         return max(0, min(self.image.width() - 1, x)), max(0, min(self.image.height() - 1, y))
 
     def paintEvent(self, event):
@@ -166,13 +193,14 @@ class Screen(QWidget):
         painter.fillRect(self.rect(), QColor('#111315'))
         area = self.rect_on_widget()
         if area:
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
             painter.drawImage(area, self.image)
 
     def mousePressEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         area = self.rect_on_widget()
-        if not area or not area.contains(event.position().toPoint()):
+        if not area or not area.contains(event.position()):
             return
         self.mouse_down = True
         self.setFocus()
@@ -197,6 +225,12 @@ class Screen(QWidget):
         self.contacts.clear()
 
     def event(self, event):
+        if event.type() in (QEvent.Type.ScreenChangeInternal,
+                            QEvent.Type.DevicePixelRatioChange):
+            result = super().event(event)
+            self.updateGeometry()
+            self.update()
+            return result
         if event.type() in (QEvent.Type.TouchBegin, QEvent.Type.TouchUpdate, QEvent.Type.TouchEnd):
             from PySide6.QtGui import QEventPoint
 
@@ -295,7 +329,9 @@ class Window(QMainWindow):
         self.music.mediaStatusChanged.connect(self.music_status)
         # System-owned virtual media service
         self.media_epoch = 0
-        self.system_media = SystemMedia(self, self.send_bridge, self.log)
+        self.system_media = SystemMedia(
+            self, self.send_bridge, self.log, self.capture_system_music
+        )
         # Virtual IMU state
         self.imu_accel = [0.0, 0.0, 9.80665]
         self.imu_gyro = [0.0, 0.0, 0.0]
@@ -322,6 +358,7 @@ class Window(QMainWindow):
             box.setValue(value)
         self.zoom = QComboBox()
         self.zoom.addItems(['1×', '2×', '3×'])
+        self.zoom.setToolTip('模拟器画面按物理像素整数倍清晰显示，界面保持系统缩放')
         self.zoom.currentIndexChanged.connect(self.change_zoom)
         toolbar = QHBoxLayout()
         toolbar.setContentsMargins(14, 10, 14, 10)
@@ -1003,6 +1040,10 @@ class Window(QMainWindow):
         gain = 0 if self.music_output.isMuted() else self.music_output.volume()
         self.record_audio.add('music', bytes(buffer.constData()), gain=gain)
 
+    def capture_system_music(self, data, gain):
+        if self.record_audio and data:
+            self.record_audio.add('system', data, gain=gain)
+
     def open_music_folder(self):
         if self.system_media.enabled:
             folder = self.state() / 'shared/music'
@@ -1060,6 +1101,8 @@ class Window(QMainWindow):
 
     def change_zoom(self, index):
         self.screen.zoom = index + 1
+        self.screen.updateGeometry()
+        self.screen.update()
         self.screen.updateGeometry()
         self.screen.update()
         self.resize(
@@ -1294,7 +1337,7 @@ class Window(QMainWindow):
                 '-i',
                 self.record_file(self.record_folder / 'video.mp4'),
             ]
-            for name in ('effects', 'music'):
+            for name in SOURCES:
                 args += [
                     '-f',
                     's16le',
@@ -1305,9 +1348,10 @@ class Window(QMainWindow):
                     '-i',
                     self.record_file(tracks.paths[name]),
                 ]
+            inputs = ''.join(f'[{index}:a]' for index in range(1, len(SOURCES) + 1))
             args += [
                 '-filter_complex',
-                '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[a]',
+                f'{inputs}amix=inputs={len(SOURCES)}:duration=longest:normalize=0[a]',
                 '-map',
                 '0:v:0',
                 '-map',
