@@ -104,6 +104,15 @@ function boot(parentPort, workerData) {
       manifest: host.manifest,
       hasAot: pkg.hasAot,
       features: [...host.features],
+      profile: {
+        id: host.deviceProfile.id,
+        board: host.deviceProfile.board,
+        soc: host.deviceProfile.soc,
+        arch: host.deviceProfile.arch,
+        flashSize: host.deviceProfile.flashSize,
+        ramExternal: host.deviceProfile.ramExternal,
+        display: { ...host.deviceProfile.display, supportedFormats: String(host.deviceProfile.display?.supportedFormats ?? '') }
+      },
       apis: host.apiNames
     });
     run();

@@ -11,10 +11,12 @@ const compatibility = require('./sdk-compat.json');
 const { AudioReplay } = require('./audio-replay');
 const { stopWorker } = require('./worker-stop');
 const { validateReplay } = require('./replay');
+const { getDeviceProfile } = require('./device-profiles');
 const version = require('../package.json').version;
 const help = `aster-sim ${version} — Aster ABI ${compatibility.abi} WASM APP simulator
-Usage: aster-sim APP.ast [--resolution 240x320] [options]
-  --width N --height N    Window size; manifest orientation applies. This is the glass.
+Usage: aster-sim APP.ast [--profile generic|fakepod-s31] [--resolution 240x320] [options]
+  --profile ID           Device profile (generic, fakepod-s31; default generic)
+  --width N --height N    Override profile window size; manifest orientation applies.
   --scale N              Window display scale (default 2; APP pixels unchanged)
   --headless --frames N  Run N frames without a window (CI; default 120)
   --screenshot FILE.png  Save final screen on exit
@@ -38,7 +40,8 @@ Usage: aster-sim APP.ast [--resolution 240x320] [options]
 Only WASM is executed; any native AOT payload in .ast is ignored.
 `;
 function parse(argv) {
-  const opts = { width: 240, height: 320, scale: 2, port: 0, watchdog: 10, files: [] };
+  const opts = { profile: 'generic', width: 240, height: 320, scale: 2, port: 0, watchdog: 10, files: [] };
+  let widthExplicit = false, heightExplicit = false;
   const booleans = {
     '--headless': 'headless',
     '--no-open': 'noOpen',
@@ -72,11 +75,18 @@ function parse(argv) {
       opts[booleans[arg]] = true;
       continue;
     }
+    if (arg === '--profile') {
+      const value = argv[++i];
+      if (!value || value.startsWith('--')) throw Error('Missing value for --profile');
+      opts.profile = value;
+      continue;
+    }
     if (arg === '--resolution') {
       const match = /^(\d+)[xX](\d+)$/.exec(argv[++i] || '');
       if (!match) throw Error('Resolution must be WIDTHxHEIGHT');
       opts.width = Number(match[1]);
       opts.height = Number(match[2]);
+      widthExplicit = heightExplicit = true;
       continue;
     }
     if (values[arg]) {
@@ -86,12 +96,17 @@ function parse(argv) {
       opts[key] = ['width', 'height', 'scale', 'port', 'frames', 'watchdog'].includes(key)
         ? Number(value)
         : path.resolve(value);
+      if (key === 'width') widthExplicit = true;
+      if (key === 'height') heightExplicit = true;
       continue;
     }
     if (arg.startsWith('-')) throw Error(`Unknown option: ${arg}`);
     if (opts.files.length) throw Error('Pass one APP; use --apps for catalog');
     opts.files.push(path.resolve(arg));
   }
+  const profile = getDeviceProfile(opts.profile);
+  if (!widthExplicit) opts.width = profile.width;
+  if (!heightExplicit) opts.height = profile.height;
   if (!opts.files.length) throw Error('APP path required; use --help');
   for (const name of ['width', 'height'])
     if (!Number.isInteger(opts[name]) || opts[name] < 16 || opts[name] > 2048)
