@@ -98,3 +98,18 @@ node --test test/*.test.js
 
 板型配置使用 `--profile fakepod-s31`（FakePod Nano Pro，ESP32-S31，CO5300，460×460）、`--profile osptek-p4`（鱼鹰光电 P4C5，ST7102，480×480）与 `--profile lckfb-s3`（立创 ESP32-S3 实战派，240×320）。旧 `p4`、`lckfb` 参数仍是这些具体板型的兼容别名，不能用于代表同芯片的新板。
 共享 Launcher 的可选电源接口由桌面后端链接；桌面尚未实现的电源/蓝牙能力不对界面宣称支持。
+
+## P1.4.1a：外部桌面布局（开发预览）
+
+需使用与本分支配套的 PrismOS 源码提交 `c590f0ee4f226a25a2aa19b758d04db6e88b5445` 或其仅更新工作区锁与文档的后续提交。默认构建不启用预览，也不影响原有 FLUX/Probe 主题。Windows PowerShell（仓库根目录）：
+
+```powershell
+.\.venv\Scripts\python.exe desktop/build_native.py --wsl Ubuntu --firmware ..\PrismOS --external-theme-poc
+$state = Join-Path $PWD 'state\p1-4-1a'
+$theme = Join-Path $state 'fakepod-s31\shared\sd\aster\themes\prism.preview\desktop'
+New-Item -ItemType Directory -Force $theme | Out-Null
+Copy-Item .\desktop\fixtures\external-theme\layout.json (Join-Path $theme 'layout.json')
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --seed-local --theme-poc
+```
+
+首次配置完成后，安装一个现有 WASM APP，再用列表启动、主页返回。外部布局采用 schema 1 的受限 JSON，支持时钟、分页 APP 列表、返回 FLUX 和可选标题、颜色及组件顺序；仅为 460×460 预览。重新启动或重新挂载主题读取布局；无效、缺失文件回退 FLUX。预览文件仅是本机开发夹具，不是生产主题安装包，不运行脚本，不包含字体，也未接入商城或物理设备。Linux CI 使用真实 LVGL 核心测试文件驱动布局、点击启动事件、H/R 前后台交接、持久化及失败回退。

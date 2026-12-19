@@ -20,7 +20,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--firmware', help='Explicit PrismOS (or legacy Aster) checkout')
+    parser.add_argument('--external-theme-poc', action='store_true', help='Enable local development-only external desktop layout')
     args = parser.parse_args()
+    poc = '-DPRISM_EXTERNAL_THEME_POC=' + ('ON' if args.external_theme_poc else 'OFF')
     firmware = select_firmware(ROOT, args.firmware)
     if not (firmware / 'systems/zephyr/ui/launcher/flux.c').is_file():
         parser.error('找不到固件 UI 源码：' + str(firmware))
@@ -41,6 +43,7 @@ def main():
                 '-DCMAKE_EXE_LINKER_FLAGS=-static',
                 '-DCMAKE_BUILD_TYPE=Release',
                 '-DASTER_FIRMWARE=' + linux_path(firmware),
+                poc,
             ]
         )
         run(['cmake', '--build', linux_path(build), '-j', '8'])
@@ -58,7 +61,7 @@ def main():
         build = ROOT / 'build/desktop-core'
         subprocess.run(
             ['cmake', '-S', str(source), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
-             '-DASTER_FIRMWARE=' + str(firmware)], check=True
+             '-DASTER_FIRMWARE=' + str(firmware), poc], check=True
         )
         subprocess.run(['cmake', '--build', str(build), '-j', '8'], check=True)
     stamp = build_stamp(ROOT)

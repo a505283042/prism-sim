@@ -11,6 +11,9 @@
 #include "wifi_settings.h"
 #include "gesture.h"
 #include "setup_ui.h"
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#include "prism_theme_layout.h"
+#endif
 #include <errno.h>
 #include <string.h>
 #include <stdlib.h>
@@ -74,6 +77,32 @@ static const char *mapped(const char *path, char *out, size_t n)
         return NULL;
     if (snprintf(out, n, "%s%s", sd_root, path + 4) >= (int)n)
         return NULL;
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+    /* The user-chosen virtual SD root is trusted; refuse symlink/reparse
+     * descendants for the one development layout. No path comes from JSON.
+     * This is not a general production resource-package sandbox. */
+    if (!strcmp(path, PRISM_LAYOUT_FILE)) {
+        for (char *p = out + strlen(sd_root) + 1; ; ++p) {
+            if (*p != '/' && *p != 0) continue;
+            char saved = *p;
+            *p = 0;
+#ifdef _WIN32
+            DWORD attr = GetFileAttributesA(out);
+            bool valid = attr != INVALID_FILE_ATTRIBUTES &&
+                         !(attr & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                         (saved ? (attr & FILE_ATTRIBUTE_DIRECTORY) != 0
+                                : (attr & FILE_ATTRIBUTE_DIRECTORY) == 0);
+#else
+            struct stat entry;
+            bool valid = lstat(out, &entry) == 0 &&
+                         (saved ? S_ISDIR(entry.st_mode) : S_ISREG(entry.st_mode));
+#endif
+            *p = saved;
+            if (!valid) return NULL;
+            if (!saved) break;
+        }
+    }
+#endif
     return out;
 }
 

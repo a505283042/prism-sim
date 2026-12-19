@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "page": "home",
+  "palette": {
+    "bg": "#14263A",
+    "fg": "#F1F5EF",
+    "surface": "#28465D",
+    "accent": "#78AE99"
+  },
+  "layout": {
+    "type": "column",
+    "role": "surface.background",
+    "children": [
+      {"type": "text", "role": "text.caption", "label": "Prism / 外部桌面"},
+      {"type": "text", "role": "text.title", "bind": "system.clock"},
+      {"type": "list", "role": "list.item", "bind": "desktop.apps", "item_action": "app.launch"},
+      {"type": "button", "role": "button.secondary", "label": "返回 FLUX", "action": "theme.flux"}
+    ]
+  }
+}

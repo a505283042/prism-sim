@@ -1,5 +1,9 @@
 #include "desktop.h"
 #include "launcher.h"
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#include "ui_shell.h"
+#include "prism_theme_layout.h"
+#endif
 #include "ui_lvgl.h"
 #include <lvgl.h>
 #include <stdio.h>
@@ -34,6 +38,9 @@ int main(int argc, char **argv)
 #endif
     desktop_init(w, h, argv[3]);
     char line[4096];
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+    bool foreground = false;
+#endif
     while (fgets(line, sizeof(line), stdin)) {
         line[strcspn(line, "\r\n")] = 0;
         if (line[0] == 'T') {
@@ -71,11 +78,29 @@ int main(int argc, char **argv)
             }
             if (valid)
                 desktop_catalog_add(fields[0], fields[1], fields[2], fields[3], fields[4]);
-        } else if (line[0] == 'R')
+        } else if (line[0] == 'R') {
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+            foreground = false;
+#endif
             desktop_home();
-        else if (line[0] == 'H')
+        } else if (line[0] == 'H') {
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+            foreground = true;
+#endif
             desktop_app();
-        else if (line[0] == 'B') {
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+        } else if (strncmp(line, "M ", 2) == 0) {
+            const char *id = line + 2;
+            if (strcmp(id, "?") == 0)
+                desktop_event("theme", aster_ui_shell_theme_id());
+            else if (!foreground && (strcmp(id, PRISM_LAYOUT_THEME_ID) == 0 ||
+                                    strcmp(id, "flux") == 0) &&
+                     aster_ui_shell_theme_request_id(id))
+                desktop_event("theme_request", "queued");
+            else
+                desktop_event("theme_request", "rejected");
+#endif
+        } else if (line[0] == 'B') {
             unsigned size = 0;
             if (sscanf(line + 1, "%u", &size) != 1 || size != (size_t)w * h * 2)
                 return 3;

@@ -663,6 +663,8 @@ class Window(QMainWindow):
         self.sync_catalog()
         if self.active:
             self.native_command('H')
+        elif getattr(self.args, 'theme_poc', False) and (width, height) == (460, 460):
+            self.native_command('M prism.preview')
         self.last_tick = time.monotonic()
 
     def core_finished(self, generation, code):
@@ -779,6 +781,8 @@ class Window(QMainWindow):
                     self.music_output.setVolume(volume / 100)
                     self.system_media.set_volume(volume)
                     self.send_bridge({'type': 'volume', 'volume': volume})
+                elif action == 'theme_request':
+                    self.log('外部主题实验请求：' + value)
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
             elif kind == 3:
@@ -1441,6 +1445,7 @@ def parse_args(argv=None):
     parser.add_argument('--title')
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--smoke', action='store_true')
+    parser.add_argument('--theme-poc', action='store_true', help='Request external desktop layout from virtual SD (requires POC native build)')
     parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
     parser.add_argument(
         '--seed-local',
@@ -1459,6 +1464,8 @@ def parse_args(argv=None):
     for dimension in (args.width, args.height):
         if dimension is not None and not 240 <= dimension <= 1280:
             parser.error('尺寸范围为 240..1280')
+    if args.theme_poc and (args.profile != 'fakepod-s31' or args.width not in (None, 460) or args.height not in (None, 460)):
+        parser.error('--theme-poc requires the FakePod S31 460x460 profile')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
     if args.build and not args.app:
