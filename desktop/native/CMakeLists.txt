@@ -1,18 +1,38 @@
 cmake_minimum_required(VERSION 3.20)
 project(aster_desktop_core C)
 set(CMAKE_C_STANDARD 11)
-set(ASTER_FIRMWARE "${CMAKE_CURRENT_LIST_DIR}/../../../aster-firmware" CACHE PATH "Sibling firmware checkout")
+set(_firmware_default "${CMAKE_CURRENT_LIST_DIR}/../../../PrismOS")
+if(NOT EXISTS "${_firmware_default}/systems/zephyr/ui/launcher/flux.c")
+  set(_firmware_default "${CMAKE_CURRENT_LIST_DIR}/../../../aster-firmware")
+endif()
+set(ASTER_FIRMWARE "${_firmware_default}" CACHE PATH "Firmware checkout (PrismOS preferred)")
+
 get_filename_component(ASTER_FIRMWARE "${ASTER_FIRMWARE}" ABSOLUTE)
 set(UI "${ASTER_FIRMWARE}/systems/zephyr/ui")
 if(NOT EXISTS "${UI}/launcher/flux.c")
   message(FATAL_ERROR "Set ASTER_FIRMWARE to the firmware repository")
+endif()
+# PrismOS retains aster_launcher_* compatibility symbols in ui_shell.c.
+# Do not compile the legacy-only launcher path against the new FLUX source.
+set(PRISM_SHELL_SOURCES "")
+if(EXISTS "${UI}/launcher/ui_shell.c")
+  list(APPEND PRISM_SHELL_SOURCES
+    "${UI}/launcher/ui_shell.c"
+    "${UI}/launcher/ui_shell_lifecycle.c"
+    "${UI}/launcher/ui_shell_input.c"
+    "${UI}/launcher/ui_shell_state.c"
+    "${UI}/launcher/ui_shell_settings.c"
+    "${UI}/launcher/theme_probe.c")
+  message(STATUS "Desktop UI: PrismOS public UI Shell")
+else()
+  message(STATUS "Desktop UI: legacy Aster launcher")
 endif()
 include("${ASTER_FIRMWARE}/common/setup/assets.cmake")
 include("${ASTER_FIRMWARE}/common/sources.cmake")
 file(GLOB_RECURSE LV_SOURCES "${ASTER_FIRMWARE}/third_party/lvgl/src/*.c")
 list(FILTER LV_SOURCES EXCLUDE REGEX "/(examples|tests|demos|libs)/")
 list(FILTER LV_SOURCES EXCLUDE REGEX "/stdlib/(uefi|rtthread|micropython)/")
-add_executable(aster-desktop-core ${ASTER_COMMON_POWER_UI} core.c port.c audio.c setup.c
+add_executable(aster-desktop-core ${ASTER_COMMON_POWER_UI} ${PRISM_SHELL_SOURCES} core.c port.c audio.c setup.c
   "${ASTER_FIRMWARE}/systems/shared/setup/setup_ui.c"
   "${ASTER_FIRMWARE}/common/setup/aster_setup_core.c"
   "${ASTER_FIRMWARE}/third_party/qrcodegen/qrcodegen.c"

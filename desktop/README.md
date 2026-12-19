@@ -1,12 +1,12 @@
 # Python 系统模拟器
 
-从源码构建时，将 `aster-sim` 和 `aster-firmware` 放在同一父目录。便携包已包含桌面核心和运行依赖。
+从源码构建时，将 `prism-sim` 和 `PrismOS` 放在同一父目录（也可显式选择已支持的旧 Aster 源码）。便携包已包含桌面核心和运行依赖。
 
 此入口使用 PySide6 原生窗口，不启动网页服务器或 WebView。Launcher、卡片动画、手势、下拉设置、Wi-Fi 设置页、启动画面和首次开机进度页直接编译固件 C/LVGL 源码，通过 `aster_device`、`aster_os`、`aster_services` 端口接入桌面。APP 继续由已有 Node/WASM 运行时执行，独立进程异常或超时后可返回桌面。APP 文本读取虚拟 SD 卡上的 CPFONT v4，与设备使用相同字形、整数宽度和基线。
 
 ## 安装与运行（Windows）
 
-需要 Python 3.12、Node.js 22+、WSL Ubuntu-22.04，以及相邻的完整固件仓库（含 LVGL）。首次构建使用 WSL CMake 和 MinGW；构建后的界面核心是 Windows 原生 EXE。
+建议 Python 3.12、Node.js 22+、WSL Ubuntu（默认发行版名为 Ubuntu-22.04，可用 `--wsl` 指定实际注册名称），以及相邻的完整固件仓库（含 LVGL）。首次构建使用 WSL CMake 和 MinGW；构建后的界面核心是 Windows 原生 EXE。
 
 ```powershell
 python -m venv .venv
@@ -23,13 +23,14 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 
 - P4：480×480、RISC-V 商城目录、最多五触点。
 - lckfb：240×320、Xtensa 商城目录、最多两触点。APP 声明横屏时自动交换宽高，退出后恢复桌面方向。
+- FakePod Nano Pro：460×460、RISC-V、两触点模拟夹具。Qt APP 子进程通过命名 Profile 复用 standalone S31 Host 的身份、能力和 GFX 预算。原生核心已接入 PrismOS 公共 UI Shell，并通过 Linux Qt offscreen 联合验收；Windows 可见窗口及 2048 APP 本机交互已由用户确认通过。
 - 可修改宽高后点“应用尺寸”，范围 240..1280；倍数 1×/2×/3×只影响窗口显示。准备完某个设备后，也可保留其设备配置修改尺寸来检查布局。
 
-每个配置的卡独立保存在 `state/desktop/{p4,lckfb,custom}`，包含已安装程序、资源、存档、KV 和字体。支持 `--state <目录>` 隔离演示数据。安装使用独立目录保存新一代程序和资源，再原子替换注册表；更新保留应用数据。
+每个配置的卡独立保存在 `state/desktop/{osptek-p4,lckfb-s3,fakepod-s31,custom}`，包含已安装程序、资源、存档、KV 和字体。支持 `--state <目录>` 隔离演示数据。安装使用独立目录保存新一代程序和资源，再原子替换注册表；更新保留应用数据。
 
 空卡显示真实首次开机 UI。点“开始设置”后，在桌面输入资源服务器地址，默认源与 CA 读取固件 `config/distribution.json`。模拟器使用电脑网络；屏幕热点和二维码是模拟信息，不会创建电脑无线热点。下载支持断点续传、长度/SHA-256 检查和校验成功后替换文件；字体与商城完成后进入 Launcher。`--seed-local` 是开发捷径，复制本地固件字体并导入 APPS 已编译商城，不进行首次下载。
 
-“安装 APP”可导入包含 WASM 的 `.ast`，并可指定配套外部资源目录；商城可以通过真实 HTTP(S) 下载。P4/lckfb 配置上报对应 board/arch，使商城选取对应硬件目录；桌面执行包中的 WASM，忽略硬件 AOT。纯 AOT 包无法在桌面运行。
+“安装 APP”可导入包含 WASM 的 `.ast`，并可指定配套外部资源目录；商城可以通过真实 HTTP(S) 下载。P4/lckfb/S31 配置上报对应 board/arch，使商城选取对应硬件目录；桌面执行包中的 WASM，忽略硬件 AOT。纯 AOT 包无法在桌面运行。
 
 本地导入会显示独立的安装进度窗口：检查包、读取资源、复制程序与资源、提交结果；显示百分比、已复制大小、当前文件和用时。成功后保留“安装成功”结果，可点“打开应用”或“完成”；失败显示具体错误，失败的新版本不会覆盖之前的注册表。
 
@@ -72,5 +73,5 @@ node --test test/*.test.js
 2026-11-14：配套接口固件已分别在 P4/IDF、lckfb/Zephyr 烧录，自检和 OBS 商城目录加载通过，用户确认两块板的画面、文字和触摸正常。
 
 
-板型配置使用 `--profile osptek-p4`（鱼鹰光电 P4C5，ST7102，480×480）与 `--profile lckfb-s3`（立创 ESP32-S3 实战派，240×320）。旧 `p4`、`lckfb` 参数仍是这些具体板型的兼容别名，不能用于代表同芯片的新板。
+板型配置使用 `--profile osptek-p4`（鱼鹰光电 P4C5，ST7102，480×480）与 `--profile lckfb-s3`（立创 ESP32-S3 实战派，240×320），以及 `--profile fakepod-s31`（FakePod Nano Pro，460×460）。旧 `p4`、`lckfb` 参数仍是这些具体板型的兼容别名，不能用于代表同芯片的新板。
 共享 Launcher 的可选电源接口由桌面后端链接；桌面尚未实现的电源/蓝牙能力不对界面宣称支持。

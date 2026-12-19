@@ -60,8 +60,8 @@ test('S31 ABI system and display info report profile identity and known capaciti
     assert.equal(host.u32(608), 0); // CPU frequency not asserted by profile
     assert.equal(host.u32(612), 0); // CPU count not yet confirmed
     assert.equal(host.u32(616), 0); // Internal SRAM not asserted
-    assert.equal(host.u32(620), 8 * 1024 * 1024); // N16R8 PSRAM capacity
-    assert.equal(host.u32(624), 16 * 1024 * 1024); // N16R8 flash capacity
+    assert.equal(host.u32(620), 16 * 1024 * 1024); // Current S31 16 MiB board profile
+    assert.equal(host.u32(624), 16 * 1024 * 1024); // Flash capacity metadata
 
     host.u32(768, 56);
     host.u32(772, 1);

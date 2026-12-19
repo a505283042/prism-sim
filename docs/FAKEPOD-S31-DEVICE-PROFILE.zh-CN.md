@@ -22,8 +22,8 @@ node src/cli.js app.ast --profile fakepod-s31 --headless --frames 120 --diagnost
 | cpu_freq_hz | `0` | 未固定权威板级值 |
 | cpu_count | `0` | 未固定权威板级值 |
 | ram_internal | `0` | 未固定权威板级值 |
-| ram_external | 8 MiB | N16R8 板级容量标识 |
-| flash_size | 16 MiB | N16R8 板级容量标识 |
+| ram_external | 16 MiB | 当前 S31 实机内存日志显示空闲 PSRAM 超过 14 MB；修正先前 N16R8 元数据 |
+| flash_size | 16 MiB | 保留现有板级元数据，实机完整配置待再次核验 |
 
 PSRAM 容量作为设备信息返回，不代表模拟器实现了 PSRAM allocator。feature bit 13（PSRAM）仍关闭；本 profile 不模拟物理 PSRAM、DMA-capable heap、碎片或实时内存压力。
 
@@ -62,14 +62,14 @@ ABI display info 不包含 controller、QSPI clock 或 TE 字段，因此后三�
 
 因此，当前 ABI 不会产生 flags=1 且 ptr 非零的 surface。S31 full-panel no-copy 路径不会执行 RGB565 syncIn；不能把人为构造的 flags=1 + ptr 非零测试当作真实设备路径。
 
-## 当前 GFX 限制（明确保留）
+## 当前 GFX 预算
 
-profile 当前显式保留 `frameMaxPixels=153600`。460×460 = 211600 pixels，因此完整 460×460 GFX frame transaction 仍会被拒绝。这不是 S31 面板分辨率配置错误，而是 P1.3.3.0c.3 的下一项内存预算工作；不能通过伪装 P4 或直接按面积放大上限绕过。
+`frameMaxPixels=211600`，事务总预算 1692800 bytes（两张 RGBA 画布），保持既有 S31 Host 460×460 事务验收逻辑不变，不是设备物理 RAM 预算。
 
 ## 变更原则
 
 1. profile 只放已确认的身份/能力；未知 CPU 频率、核心数和内部 SRAM 用 0 表示。
 2. 设备物理容量元数据与模拟器实际可用能力分开；feature bit 只在有对应模拟后端时开放。
-3. profile 只影响 standalone WASM host；桌面 Python/Qt launcher profile 是另一条启动路径，不能据此宣称其也已支持 S31。
+3. standalone CLI 与桌面 Qt APP Host 共享 `src/fakepod-s31-profile.json`，Qt 通过 `profile` ID 启动 WASM Host；这并不代表原生 PrismOS Shell 或硬件模拟已实现。
 4. 自定义分辨率不等于切换设备 profile。
 5. 主机测试通过不替代固件构建和 S31 真机验收。

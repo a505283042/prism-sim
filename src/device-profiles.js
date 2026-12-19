@@ -31,42 +31,15 @@ const GENERIC = Object.freeze({
   graphics: { frameMaxPixels: 153600 }
 });
 
+// Shared plain device metadata for CLI and the Python desktop picker.
+const s31 = require('./fakepod-s31-profile.json');
 const FAKEPOD_S31 = Object.freeze({
-  id: 'fakepod-s31',
-  platform: 'esp-idf',
-  board: 'fakepod-s31',
-  // The deployed S31 target is the RISC-V build. Keep the exact SoC label
-  // and unmeasured CPU details explicit rather than substituting ESP32-S3.
-  soc: 'esp32-s31',
-  arch: 3, // ASTER_ARCH_RISCV
-  cpuFreqHz: 0,
-  cpuCount: 0,
-  ramInternal: 0,
-  ramExternal: 8 * 1024 * 1024,
-  flashSize: 16 * 1024 * 1024,
-  width: 460,
-  height: 460,
-  // Two points are the simulator's default input fixture, not a verified
-  // controller limit for the physical S31 touch panel.
-  maxTouchPoints: 2,
-  features: ['display', 'touch', 'filesystem', 'framebuffer'],
-  display: {
-    dpiX100: 0,
-    nativeFormat: 0x1002,
-    supportedFormats: 1n << 2n,
-    refreshRate: 60,
-    orientation: 'portrait',
-    controller: 'CO5300',
-    interface: 'QSPI',
-    qspiClockMHz: 80,
-    teHz: 59.86
-  },
-  // Simulator transaction budget: one committed RGBA canvas plus one private
-  // draft canvas (4 bytes/pixel each). This is a host-side guard, not a claim
-  // about physical S31 SRAM/PSRAM availability or DMA allocation.
+  ...s31,
+  display: { ...s31.display, supportedFormats: BigInt(s31.display.supportedFormats) },
+  // Host-side transaction guard only; not physical S31 SRAM/PSRAM simulation.
   graphics: {
-    frameMaxPixels: 460 * 460,
-    frameMaxTransactionBytes: 460 * 460 * 4 * 2
+    frameMaxPixels: s31.width * s31.height,
+    frameMaxTransactionBytes: s31.width * s31.height * 4 * 2
   }
 });
 

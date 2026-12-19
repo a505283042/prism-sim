@@ -52,13 +52,11 @@ from PySide6.QtWidgets import (
 from bootstrap import Bootstrap
 from recording import AudioTracks
 from install_dialog import InstallDialog
+from device_profiles import fakepod_profile, bridge_profile_options
+from firmware_paths import runtime_firmware
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
-FIRMWARE_ROOT = (
-    ROOT / 'resources/firmware'
-    if (ROOT / 'resources/firmware').exists()
-    else ROOT.parent / 'aster-firmware'
-)
+FIRMWARE_ROOT = runtime_firmware(ROOT)
 CONFIG_DIR = FIRMWARE_ROOT / 'config'
 STATE_ROOT = Path(sys.executable).parent if getattr(sys, 'frozen', False) else ROOT
 
@@ -89,6 +87,7 @@ PROFILES = {
         'touch': 2,
         'target': 'xtensa',
     },
+    'fakepod-s31': fakepod_profile(ROOT),
     'custom': {
         'label': '自定义分辨率',
         'width': 320,
@@ -428,16 +427,9 @@ class Window(QMainWindow):
                     'network': True,
                     'wifi': True,
                     'noAudio': False,
-                    'maxTouchPoints': profile['touch'],
-                    'deviceProfile': {
-                        **{k: profile[k] for k in ['board', 'arch', 'soc']},
-                        'platform': 'simulator' if self.profile_key == 'custom' else 'desktop',
-                    },
+                    **bridge_profile_options(self.profile_key, profile),
                     'networkCA': str(distribution()[1]),
                     'firmwareFonts': str(self.sd() / 'aster/fonts'),
-                    'missingFeatures': (
-                        ['accelerometer', 'gyroscope'] if self.profile_key == 'osptek-p4' else []
-                    ),
                 },
             }
         )
@@ -533,7 +525,7 @@ class Window(QMainWindow):
         if not ok:
             return
         if self.profile_key == 'custom':
-            self.error('首次联网准备请先选择鱼鹰光电 P4C5 或立创实战派；准备后可修改宽高测试布局。')
+            self.error('首次联网准备请先选择实际设备配置；准备后可修改宽高测试布局。')
             return
         try:
             self.bootstrap = Bootstrap(self.sd(), self.profile, source, ca)
@@ -643,8 +635,8 @@ class Window(QMainWindow):
                 self.seed_store = False
                 if not any(app['id'] == 'aster.store' for app in self.catalog):
                     file = (
-                        ROOT.parent
-                        / 'aster-apps/AppStore/dist'
+                        (ROOT.parent / ('prism-apps' if (ROOT.parent / 'prism-apps').is_dir() else 'aster-apps'))
+                        / 'AppStore/dist'
                         / self.profile['target']
                         / 'aster.store.ast'
                     )

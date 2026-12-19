@@ -31,6 +31,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r prism-sdk/requirements.txt
+      - name: Verify desktop profile contract (headless Python)
+        working-directory: prism-sim
+        run: python -m unittest discover -s desktop -p test_profile_contract.py -v
       - run: npm ci --prefix prism-sim
       - run: node prism-sim/scripts/check-sdk.js prism-sdk
       - name: Run explicit-GC S31 native memory stress

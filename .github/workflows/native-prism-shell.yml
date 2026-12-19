@@ -1,0 +1,62 @@
+name: PrismOS native desktop shell
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  native-prism-shell:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: prism-sim
+      - uses: actions/checkout@v4
+        with:
+          repository: a505283042/PrismOS
+          ref: 2dd965f33b3d99e836d4d263fe9ae5509dec4f8a
+          path: PrismOS
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check firmware path selection
+        working-directory: prism-sim
+        run: python -m unittest discover -s desktop -p test_firmware_paths.py -v
+      - name: Build PrismOS native desktop core
+        working-directory: prism-sim
+        run: python desktop/build_native.py --firmware ../PrismOS
+      - name: Verify native shell 460x460 lifecycle
+        working-directory: prism-sim
+        run: python desktop/smoke_native_shell.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - uses: actions/checkout@v4
+        with:
+          repository: a505283042/prism-sdk
+          ref: cb12da0878bb51e969b0f6c587a7dbdba0082700
+          path: prism-sdk
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+          cache: npm
+          cache-dependency-path: prism-sim/package-lock.json
+      - name: Install Linux Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libpulse0 libasound2t64
+      - name: Prepare Qt and WASM dependencies
+        run: |
+          python -m pip install -r prism-sim/desktop/requirements.txt
+          python -m pip install -r prism-sdk/requirements.txt
+          npm ci --prefix prism-sim
+      - name: Build S31 WASM 2048 fixture
+        run: python prism-sdk/tools/build.py prism-sdk/apps/game.2048 --target riscv --no-aot
+      - name: Run S31 integrated Qt acceptance
+        working-directory: prism-sim
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PRISM_SIM_S31_GUI_AST: ${{ github.workspace }}/prism-sdk/dist/riscv/aster.game.2048.ast
+        run: python -m unittest discover -s desktop -p test_s31_qt.py -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s31-desktop-qt-acceptance
+          path: prism-sim/build/desktop-artifacts/s31
+          if-no-files-found: warn

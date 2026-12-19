@@ -37,7 +37,19 @@ function boot(port, options) {
         send({ type: 'install', phase: 'done', id: installed.manifest.id });
       }
     });
-    send({ type: 'ready', width: host.width, height: host.height, manifest: pkg.manifest });
+    send({
+      type: 'ready',
+      width: host.width,
+      height: host.height,
+      manifest: pkg.manifest,
+      profile: {
+        id: host.deviceProfile.id,
+        board: host.deviceProfile.board,
+        soc: host.deviceProfile.soc,
+        ramExternal: host.deviceProfile.ramExternal,
+        frameMaxPixels: host.deviceProfile.graphics?.frameMaxPixels
+      }
+    });
     host.start();
     run();
   }

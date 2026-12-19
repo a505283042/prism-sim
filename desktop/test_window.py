@@ -49,6 +49,9 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(parse_args(['--profile', 'osptek-p4']).profile, 'osptek-p4')
         self.assertIn('鱼鹰光电', PROFILES['osptek-p4']['label'])
         self.assertEqual(PROFILES['osptek-p4']['board'], 'osptek-p4-st7102')
+        self.assertEqual(parse_args(['--profile', 'fakepod-s31']).profile, 'fakepod-s31')
+        self.assertEqual(PROFILES['fakepod-s31']['target'], 'riscv')
+        self.assertEqual((PROFILES['fakepod-s31']['width'], PROFILES['fakepod-s31']['height']), (460, 460))
 
     def test_install_progress_result_and_failure_preserve_installed_app(self):
         with tempfile.TemporaryDirectory(

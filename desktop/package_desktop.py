@@ -2,6 +2,7 @@
 
 import hashlib, json, shutil, subprocess, sys, zipfile
 from pathlib import Path
+from firmware_paths import runtime_firmware
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -9,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     if sys.platform != 'win32':
         raise SystemExit('Build the Windows desktop package on Windows')
-    firmware = ROOT.parent / 'aster-firmware'
+    firmware = runtime_firmware(ROOT)
     output = ROOT / 'build/desktop-package'
     output.mkdir(parents=True, exist_ok=True)
     import imageio_ffmpeg

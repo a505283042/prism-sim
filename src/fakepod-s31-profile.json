@@ -1,0 +1,32 @@
+{
+  "id": "fakepod-s31",
+  "platform": "esp-idf",
+  "board": "fakepod-s31",
+  "soc": "esp32-s31",
+  "arch": 3,
+  "cpuFreqHz": 0,
+  "cpuCount": 0,
+  "ramInternal": 0,
+  "ramExternal": 16777216,
+  "flashSize": 16777216,
+  "width": 460,
+  "height": 460,
+  "maxTouchPoints": 2,
+  "features": [
+    "display",
+    "touch",
+    "filesystem",
+    "framebuffer"
+  ],
+  "display": {
+    "dpiX100": 0,
+    "nativeFormat": 4098,
+    "supportedFormats": 4,
+    "refreshRate": 60,
+    "orientation": "portrait",
+    "controller": "CO5300",
+    "interface": "QSPI",
+    "qspiClockMHz": 80,
+    "teHz": 59.86
+  }
+}

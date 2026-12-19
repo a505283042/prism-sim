@@ -6,6 +6,7 @@ import shutil
 import hashlib
 import subprocess
 import sys
+from firmware_paths import select_firmware, build_stamp
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,12 @@ def linux_path(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wsl', default='Ubuntu-22.04')
+    parser.add_argument('--firmware', help='Explicit PrismOS (or legacy Aster) checkout')
     args = parser.parse_args()
+    firmware = select_firmware(ROOT, args.firmware)
+    if not (firmware / 'systems/zephyr/ui/launcher/flux.c').is_file():
+        parser.error('找不到固件 UI 源码：' + str(firmware))
+    print('Firmware UI source:', firmware)
     source = ROOT / 'desktop/native'
     if sys.platform == 'win32':
         build = ROOT / 'build/desktop-windows'
@@ -34,6 +40,7 @@ def main():
                 '-DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc',
                 '-DCMAKE_EXE_LINKER_FLAGS=-static',
                 '-DCMAKE_BUILD_TYPE=Release',
+                '-DASTER_FIRMWARE=' + linux_path(firmware),
             ]
         )
         run(['cmake', '--build', linux_path(build), '-j', '8'])
@@ -50,9 +57,13 @@ def main():
     else:
         build = ROOT / 'build/desktop-core'
         subprocess.run(
-            ['cmake', '-S', str(source), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release'], check=True
+            ['cmake', '-S', str(source), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
+             '-DASTER_FIRMWARE=' + str(firmware)], check=True
         )
         subprocess.run(['cmake', '--build', str(build), '-j', '8'], check=True)
+    stamp = build_stamp(ROOT)
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(str(firmware) + '\n', encoding='utf-8')
 
 
 if __name__ == '__main__':

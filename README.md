@@ -8,12 +8,15 @@
 
 ```powershell
 .\aster-desktop.cmd --profile osptek-p4
+.\aster-desktop.cmd --profile fakepod-s31 --app 路径/应用.ast
 .\aster-desktop.cmd --profile lckfb-s3 --app 路径/应用.ast --resources 路径/resources
 ```
 
-桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）和自定义尺寸。独立 WASM 主机另提供 `generic` 与 `fakepod-s31` 设备 Profile：`--profile fakepod-s31` 会选择 460×460，并向 APP 报告 S31/RISC-V 身份及已知板级容量。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端、经典蓝牙链路及真实硬件行为仍需实机验证；自定义分辨率只改变画布布局，不会自动切换设备身份或硬件能力。
+桌面提供鱼鹰光电 P4C5（480×480）、立创实战派（240×320）、FakePod Nano Pro（460×460）和自定义尺寸。桌面 APP Host 与独立 WASM 主机共享 `fakepod-s31` 设备 Profile：`--profile fakepod-s31` 会选择 460×460，并向 APP 报告 S31/RISC-V 身份及已知板级容量。源码的 APP 契约是 ABI 4.5。板型与必需能力在启动时检查。系统播放器后端、经典蓝牙链路及真实硬件行为仍需实机验证；自定义分辨率只改变画布布局，不会自动切换设备身份或硬件能力。
 
-S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Profile 说明](docs/FAKEPOD-S31-DEVICE-PROFILE.zh-CN.md)。\n\n## 单独运行 APP
+S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Profile 说明](docs/FAKEPOD-S31-DEVICE-PROFILE.zh-CN.md)。
+
+## 单独运行 APP
 
 命令行主机需要 Node.js 22 及依赖。以下示例只执行包中的 WASM，并把第 120 帧写入 PNG，适合自动化验证：
 
@@ -21,7 +24,9 @@ S31 Profile 的 ABI 字段、未知值和能力边界见 [FakePod S31 设备 Pro
 npm ci
 node src/cli.js app.ast --profile fakepod-s31 --headless --frames 120 --screenshot result.png
 ```
-`--profile generic` 为默认配置；`--profile fakepod-s31` 使用 FakePod S31 的 460×460 显示配置。`--width`、`--height` 或 `--resolution` 可覆盖画布尺寸，但不会更改 profile 的板型身份。S31 profile 当前只描述已确认的设备身份、显示参数和 N16R8 容量；未确认的 CPU 频率、核心数和内部 SRAM 保持为 0。8 MiB PSRAM 仅作为容量元数据，模拟器不开放 PSRAM feature，也不模拟真实 PSRAM 分配。S31 的 460×460 GFX frame staging 上限仍暂时沿用非 P4 的 153600 pixels，完整帧事务需待后续内存预算阶段完成。\n\n`--state` 指定持久化存储；`--wifi` 提供虚拟 Wi-Fi 状态，`--network` 允许使用主机网络。[输入回放与诊断](docs/replay.md)
+`--profile generic` 为默认配置；`--profile fakepod-s31` 使用 FakePod S31 的 460×460 显示配置。`--width`、`--height` 或 `--resolution` 可覆盖画布尺寸，但不会更改 profile 的板型身份。S31 profile 当前描述设备身份、显示参数和当前真机的 16 MiB PSRAM 容量元数据；未确认的 CPU 频率、核心数和内部 SRAM 保持为 0。模拟器不开放 PSRAM feature，也不模拟真实 PSRAM 分配。460×460 GFX frame staging 按已验收的 211600 pixels / 1692800 bytes 事务总预算运行。PrismOS 公共 UI Shell 已通过 Linux 原生 C/LVGL 与 Qt offscreen 联合验收（[记录](docs/S31-DESKTOP-INTEGRATION.zh-CN.md)）；Windows 本机 EXE / Qt 可见窗口及 2048 五项本机交互由用户确认通过；真机、完整主题交互与资源发布仍需独立验收。
+
+`--state` 指定持久化存储；`--wifi` 提供虚拟 Wi-Fi 状态，`--network` 允许使用主机网络。[输入回放与诊断](docs/replay.md)
 
 ## 检查
 
