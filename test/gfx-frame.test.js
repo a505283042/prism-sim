@@ -166,6 +166,152 @@ test('optional frame clip is private, bounded, reset on begin, and QUERY epoch s
   assert.equal(f.control(2, next), -1);
 });
 
+
+test('S31 accepts a 460x460 atomic frame within its explicit transaction budget', () => {
+  const host = new Host(
+    {
+      manifest: { id: 'test.s31frame', permissions: [], memory: { heap: 600000 } },
+      assets: new Map()
+    },
+    { profile: 'fakepod-s31' }
+  );
+  host.memory = new WebAssembly.Memory({ initial: 10 });
+  host.heap = 600000;
+  const h = host.add(
+    'surface',
+    { w: 460, h: 460, ptr: 8192, flags: 0, canvas: createCanvas(460, 460) },
+    0x02000000
+  );
+  const api = host.imports();
+  const control = (action, id = 0) => {
+    [24, 1, action, id, 0, 0].forEach((v, i) => host.u32(64 + i * 4, v));
+    return api.aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0);
+  };
+
+  assert.equal(control(0), 0);
+  assert.equal(control(1), 0);
+  const id = host.u32(76);
+  [0, 0x07e0, 0, 0, 0, 0].forEach((v, i) => host.u32(256 + i * 4, v));
+  assert.equal(api.aster_gfx_exec(h, 256, 1, 0, 0, id, MAGIC, 0, 0), 1);
+  assert.equal(control(2, id), 0);
+  assert.equal(host.presentCount, 1);
+  assert.deepEqual(
+    [...host.screen.getContext('2d').getImageData(0, 0, 1, 1).data.slice(0, 3)],
+    [0, 255, 0]
+  );
+  host.stop();
+});
+
+test('S31 rejects a frame exceeding its profile pixel and byte budgets before allocation', () => {
+  const host = new Host(
+    {
+      manifest: { id: 'test.s31frame-over-budget', permissions: [], memory: { heap: 600000 } },
+      assets: new Map()
+    },
+    { profile: 'fakepod-s31' }
+  );
+  host.memory = new WebAssembly.Memory({ initial: 10 });
+  host.heap = 600000;
+  const h = host.add(
+    'surface',
+    { w: 461, h: 460, ptr: 8192, flags: 0, canvas: createCanvas(461, 460) },
+    0x02000000
+  );
+  [24, 1, 1, 0, 0, 0].forEach((v, i) => host.u32(64 + i * 4, v));
+  assert.equal(
+    host.imports().aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0),
+    -1
+  );
+  assert.equal(host.gfxFrame, undefined);
+  host.stop();
+});
+
+
+function s31LifecycleHost(options = {}) {
+  const host = new Host(
+    {
+      manifest: { id: 'test.s31-lifecycle', permissions: [], memory: { heap: 600000 } },
+      assets: new Map()
+    },
+    { profile: 'fakepod-s31', ...options }
+  );
+  host.memory = new WebAssembly.Memory({ initial: 10 });
+  host.heap = 600000;
+  const h = host.add(
+    'surface',
+    { w: 460, h: 460, ptr: 8192, flags: 0, canvas: createCanvas(460, 460) },
+    0x02000000
+  );
+  const api = host.imports();
+  const control = (action, id = 0) => {
+    [24, 1, action, id, 0, 0].forEach((v, i) => host.u32(64 + i * 4, v));
+    return api.aster_gfx_exec(h, 0, -1, 64, 24, MAGIC, 1, 0, 0);
+  };
+  return { host, h, api, control };
+}
+
+test('S31 staging allocations are accounted and released across repeated cancel and commit cycles', () => {
+  const f = s31LifecycleHost();
+  const frameBytes = 460 * 460 * 4;
+  for (let i = 0; i < 12; i++) {
+    assert.equal(f.control(1), 0);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, frameBytes);
+    assert.equal(f.control(3, f.host.gfxFrame.id), 0);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+  }
+  for (let i = 0; i < 3; i++) {
+    assert.equal(f.control(1), 0);
+    const id = f.host.gfxFrame.id;
+    [0, 0x07e0, 0, 0, 0, 0].forEach((v, j) => f.host.u32(256 + j * 4, v));
+    assert.equal(f.api.aster_gfx_exec(f.h, 256, 1, 0, 0, id, MAGIC, 0, 0), 1);
+    assert.equal(f.control(2, id), 0);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+  }
+  assert.equal(f.host.metrics.gfxFrameAllocations, 15);
+  assert.equal(f.host.metrics.gfxFrameReleases, 15);
+  assert.equal(f.host.metrics.gfxFramePeakBytes, frameBytes);
+  f.host.stop();
+});
+
+test('S31 staging is released on pause, surface destruction and host stop', () => {
+  {
+    const f = s31LifecycleHost();
+    assert.equal(f.control(1), 0);
+    f.host.setPaused(true);
+    assert.equal(f.host.gfxFrame, null);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+    f.host.stop();
+  }
+  {
+    const f = s31LifecycleHost();
+    assert.equal(f.control(1), 0);
+    assert.equal(f.api.aster_surface_destroy(f.h), 0);
+    assert.equal(f.host.gfxFrame, null);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+    f.host.stop();
+  }
+  {
+    const f = s31LifecycleHost();
+    assert.equal(f.control(1), 0);
+    f.host.stop();
+    assert.equal(f.host.gfxFrame, null);
+    assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+  }
+});
+
+test('S31 GFX staging allocation failure returns MEMORY and leaves no active transaction', () => {
+  const f = s31LifecycleHost({
+    gfxCanvasFactory: () => {
+      throw new Error('simulated native canvas allocation failure');
+    }
+  });
+  assert.equal(f.control(1), -2);
+  assert.equal(f.host.gfxFrame, undefined);
+  assert.equal(f.host.metrics.gfxFrameActiveBytes, 0);
+  assert.equal(f.host.metrics.gfxFrameAllocations, 0);
+  f.host.stop();
+});
+
 test('P4 accepts 480 square private frames without increasing the portable limit', () => {
   for (const soc of ['esp32p4', 'esp32s3']) {
     const host = new Host(

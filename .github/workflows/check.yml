@@ -33,6 +33,15 @@ jobs:
       - run: pip install -r prism-sdk/requirements.txt
       - run: npm ci --prefix prism-sim
       - run: node prism-sim/scripts/check-sdk.js prism-sdk
+      - name: Run explicit-GC S31 native memory stress
+        working-directory: prism-sim
+        run: npm run test:gfx-memory
+      - name: Verify native Skia backing-store release and glibc trim
+        working-directory: prism-sim
+        run: npm run test:gfx-release
+      - name: Run S31 host acceptance stress
+        working-directory: prism-sim
+        run: npm run test:s31-acceptance
       - run: python prism-sdk/tools/build.py prism-sdk/apps/game.2048 prism-sdk/apps/imucube prism-sdk/apps/scene-settings prism-sdk/apps/scene-sprites --target xtensa --aot
       - name: Execute pinned SDK examples and unit tests
         working-directory: prism-sim

@@ -9,7 +9,7 @@ const { Ws } = require('./ws');
 const { NetAbi } = require('./net');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { createCanvas, textFont, decodeImage, to565, from565, execGraphics } = require('./graphics');
+const { createCanvas, textFont, decodeImage, to565, from565, execGraphics, discardGfxFrame } = require('./graphics');
 const { MemoryFS } = require('./memory-fs');
 const { validRelative } = require('./package');
 const { getDeviceProfile } = require('./device-profiles');
@@ -92,6 +92,10 @@ class Host {
       allocationAttempts: 0,
       guestPeakBytes: 0,
       hostAllocationPeakBytes: 0,
+      gfxFrameActiveBytes: 0,
+      gfxFramePeakBytes: 0,
+      gfxFrameAllocations: 0,
+      gfxFrameReleases: 0,
       handlePeak: 0,
       frameMs: [],
       frameSamples: 0,
@@ -130,7 +134,12 @@ class Host {
     this.ws = new Ws(this);
     this.netabi = new NetAbi(this);
     if (options.camera) {
-      this.camera = decodeImage(fs.readFileSync(options.camera), 320, 240).canvas;
+      this.camera = decodeImage(
+        fs.readFileSync(options.camera),
+        320,
+        240,
+        (w, h, owner) => this.createNativeCanvas(w, h, owner)
+      ).canvas;
       this.features.add(4);
     }
     if (options.pcmInput) {
@@ -163,11 +172,15 @@ class Host {
       this.storageFs.mkdirSync(path.join(this.shared, x), { recursive: true });
     this.maxLinear = declaredMax(this.manifest);
     this.fit = null;
-    this.screen = createCanvas(this.width, this.height);
+    this.screen = this.createNativeCanvas(this.width, this.height, 'screen');
     this.presentCount = 0;
     this.send = options.send || (() => {});
     const unavailable = this.launchRestriction(this.manifest);
     if (unavailable) throw Error(unavailable);
+  }
+  createNativeCanvas(width, height, owner = 'unspecified') {
+    const factory = this.options.canvasFactory;
+    return factory ? factory(width, height, owner) : createCanvas(width, height);
   }
   launchRestriction(manifest) {
     const board = this.options.deviceProfile?.board || 'aster.simulator';
@@ -481,7 +494,7 @@ class Host {
           out,
           this.add(
             'surface',
-            { w, h, flags: granted, ptr: 0, canvas: createCanvas(w, h) },
+            { w, h, flags: granted, ptr: 0, canvas: this.createNativeCanvas(w, h, 'surface') },
             0x02000000
           )
         );
@@ -489,7 +502,7 @@ class Host {
       },
       aster_surface_destroy: h => {
         const s = this.get(h, 'surface');
-        if (this.gfxFrame?.s === s) this.gfxFrame = null;
+        if (this.gfxFrame?.s === s) discardGfxFrame(this);
         if (s.ptr) this.free(s.ptr);
         this.handles.delete(h);
         return 0;
@@ -521,7 +534,7 @@ class Host {
         if (!w || !hh || x < 0 || y < 0 || x + w > s.w || y + hh > s.h || pitch < w) return -1;
         this.bytes(p, ((hh - 1) * pitch + w) * 2);
         this.syncIn(s);
-        const temp = createCanvas(w, hh),
+        const temp = this.createNativeCanvas(w, hh, 'surface-flush-temp'),
           b = Buffer.alloc(w * hh * 2);
         for (let i = 0; i < hh; i++) this.bytes(p + i * pitch * 2, w * 2).copy(b, i * w * 2);
         from565(temp, b);
@@ -541,7 +554,12 @@ class Host {
         this.bytes(out, 4);
         this.bytes(ow, 4);
         this.bytes(oh, 4);
-        const img = decodeImage(this.readVirtual(p, n), w, h),
+        const img = decodeImage(
+            this.readVirtual(p, n),
+            w,
+            h,
+            (width, height, owner) => this.createNativeCanvas(width, height, owner)
+          ),
           c = img.canvas.getContext('2d'),
           pixels = c.getImageData(0, 0, img.canvas.width, img.canvas.height);
         for (let i = 0; i < pixels.data.length; i += 4) {
@@ -567,7 +585,12 @@ class Host {
       aster_img_probe: (p, n, out, size) => {
         if (!this.struct(out, size, 88)) return -1;
         const bytes = this.readVirtual(p, n),
-          im = decodeImage(bytes, 0, 0),
+          im = decodeImage(
+            bytes,
+            0,
+            0,
+            (width, height, owner) => this.createNativeCanvas(width, height, owner)
+          ),
           fmt = bytes[0] === 0x89 ? 3 : bytes[0] === 0xff ? 2 : 1;
         [fmt, im.width, im.height, bytes.length, im.width, im.height].forEach((v, i) =>
           this.u32(out + 8 + i * 4, v)
@@ -576,7 +599,12 @@ class Host {
       },
       aster_img_render: (p, n, out, size) => {
         if (size < 40 || this.u32(out) < 40 || this.u32(out + 4) !== 1) return -1;
-        const im = decodeImage(this.readVirtual(p, n), this.u32(out + 16), this.u32(out + 20)),
+        const im = decodeImage(
+            this.readVirtual(p, n),
+            this.u32(out + 16),
+            this.u32(out + 20),
+            (width, height, owner) => this.createNativeCanvas(width, height, owner)
+          ),
           b = to565(im.canvas);
         if (b.length > this.u32(out + 12)) return -11;
         this.bytes(this.u32(out + 8), b.length).set(b);
@@ -1056,7 +1084,7 @@ class Host {
   setPaused(pause) {
     if (this.exitCode !== null || pause === this.paused) return;
     if (pause) {
-      this.gfxFrame = null;
+      discardGfxFrame(this);
       this.call('aster_app_pause');
       this.paused = true;
       this.pauseAt = this.now();
@@ -1073,7 +1101,7 @@ class Host {
   stop() {
     if (this.stopped) return;
     this.stopped = true;
-    this.gfxFrame = null;
+    discardGfxFrame(this);
     this.touches.clear();
     this.keys.clear();
     try {

@@ -52,6 +52,16 @@ ABI display info 不包含 controller、QSPI clock 或 TE 字段，因此后三�
 - Wi-Fi 仅在 `--wifi` 时开放，且是模拟连接状态；`--network` 代表主机网络，不代表设备 Wi-Fi 射频。
 - Bluetooth、media-player、audio-stream、PSRAM、camera、RTC、accelerometer、gyroscope 等不因 S31 身份而自动开放；需要独立的可验证后端后再加 feature。
 
+## Surface flags 与 RGB565 backing-store
+
+当前 Host ABI 的合法组合：
+
+- 全屏 460×460 surface 请求 no-copy flag（bit 0）时，Host 才会授予 flags=1；该分支不分配 RGB565 ptr，\`aster_surface_acquire()\` 返回 ptr=0。
+- APP-owned surface 使用 flags=0；调用 \`aster_surface_acquire()\` 时，Host 分配 RGB565 backing-store，并返回非零 ptr。
+- 部分尺寸 surface 即使请求 flags=1，也不会获得 no-copy flag；Host 将其作为 flags=0 APP-owned surface 处理。
+
+因此，当前 ABI 不会产生 flags=1 且 ptr 非零的 surface。S31 full-panel no-copy 路径不会执行 RGB565 syncIn；不能把人为构造的 flags=1 + ptr 非零测试当作真实设备路径。
+
 ## 当前 GFX 限制（明确保留）
 
 profile 当前显式保留 `frameMaxPixels=153600`。460×460 = 211600 pixels，因此完整 460×460 GFX frame transaction 仍会被拒绝。这不是 S31 面板分辨率配置错误，而是 P1.3.3.0c.3 的下一项内存预算工作；不能通过伪装 P4 或直接按面积放大上限绕过。

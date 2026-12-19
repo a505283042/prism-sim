@@ -33,7 +33,8 @@ function textFont(c, px) {
   c.font = `${snap(px)}px "Microsoft YaHei", "Segoe UI", sans-serif`;
   c.textBaseline = 'alphabetic';
 }
-function decodeImage(bytes, cw, ch) {
+function decodeImage(bytes, cw, ch, canvasFactory) {
+  const makeCanvas = canvasFactory || ((width, height) => createCanvas(width, height));
   let decoded;
   const dimensions = (w, h) => {
     if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
@@ -66,7 +67,7 @@ function decodeImage(bytes, cw, ch) {
     decoded.data = rgba;
   } else throw Error('Unsupported image (expected BMP/PNG/JPEG)');
   dimensions(decoded.width, decoded.height);
-  const image = createCanvas(decoded.width, decoded.height),
+  const image = makeCanvas(decoded.width, decoded.height, 'image-decode-source'),
     context = image.getContext('2d'),
     pixels = context.createImageData(decoded.width, decoded.height);
   pixels.data.set(decoded.data);
@@ -79,9 +80,10 @@ function decodeImage(bytes, cw, ch) {
   }
   context.putImageData(pixels, 0, 0);
   const scale = Math.min(1, cw ? cw / image.width : 1, ch ? ch / image.height : 1);
-  const canvas = createCanvas(
+  const canvas = makeCanvas(
     Math.max(1, Math.round(image.width * scale)),
-    Math.max(1, Math.round(image.height * scale))
+    Math.max(1, Math.round(image.height * scale)),
+    'image-decode-result'
   );
   canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
   return { canvas, width: image.width, height: image.height };
@@ -149,6 +151,18 @@ function drawBitmap565(context, image, x, y, scale, alpha, clip) {
 }
 const FRAME_MAGIC = 0x47465231,
   FRAME_TIMEOUT = 1000;
+function discardGfxFrame(host) {
+  const frame = host.gfxFrame;
+  if (!frame) return false;
+  const bytes = frame.bytes || 0;
+  if (frame.draft) frame.draft.canvas = null;
+  host.gfxFrame = null;
+  if (host.metrics) {
+    host.metrics.gfxFrameActiveBytes = Math.max(0, (host.metrics.gfxFrameActiveBytes || 0) - bytes);
+    if (bytes) host.metrics.gfxFrameReleases = (host.metrics.gfxFrameReleases || 0) + 1;
+  }
+  return true;
+}
 function frameFail(host, error) {
   if (host.gfxFrame && !host.gfxFrame.error) host.gfxFrame.error = error;
   return host.gfxFrame ? host.gfxFrame.error : error;
@@ -181,17 +195,37 @@ function frameControl(host, s, arena, len) {
   if (action === 1) {
     if (id) return -1;
     if (host.gfxFrame || host.paused) return -5;
+    const graphicsBudget = host.deviceProfile?.graphics || {};
     const frameMaxPixels =
-      host.deviceProfile?.graphics?.frameMaxPixels ??
+      graphicsBudget.frameMaxPixels ??
       (host.deviceProfile?.soc === 'esp32p4' ? 230400 : 153600);
-    if (s.w * s.h > frameMaxPixels) return -1;
+    // @napi-rs/canvas stores RGBA pixels. A frame transaction temporarily
+    // keeps the committed canvas and a private draft canvas alive together.
+    // This is a simulator-host allocation guard, not physical device memory.
+    const estimatedTransactionBytes = s.w * s.h * 4 * 2;
+    const frameMaxTransactionBytes =
+      graphicsBudget.frameMaxTransactionBytes ?? frameMaxPixels * 4 * 2;
+    if (
+      s.w * s.h > frameMaxPixels ||
+      estimatedTransactionBytes > frameMaxTransactionBytes
+    ) return -1;
     if ((host.gfxFrameSequence || 0) === 0xffffffff) return -11;
+    const frameBytes = s.w * s.h * 4;
+    let draft;
+    try {
+      const factory = host.options.gfxCanvasFactory ||
+        ((width, height) => host.createNativeCanvas(width, height, 'gfx-frame'));
+      draft = { ...s, ptr: 0, canvas: factory(s.w, s.h) };
+      if (!(s.flags & 1)) draft.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
+    } catch {
+      if (draft) draft.canvas = null;
+      return -2;
+    }
     host.syncIn(s);
-    const draft = { ...s, ptr: 0, canvas: createCanvas(s.w, s.h) };
-    if (!(s.flags & 1)) draft.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
     host.gfxFrame = {
       s,
       draft,
+      bytes: frameBytes,
       id: (host.gfxFrameSequence = (host.gfxFrameSequence || 0) + 1),
       clip: [0, 0, s.w, s.h],
       deadline: host.now() + FRAME_TIMEOUT,
@@ -201,13 +235,21 @@ function frameControl(host, s, arena, len) {
       arena: 0,
       initialized: !(s.flags & 1)
     };
+    if (host.metrics) {
+      host.metrics.gfxFrameActiveBytes = (host.metrics.gfxFrameActiveBytes || 0) + frameBytes;
+      host.metrics.gfxFramePeakBytes = Math.max(
+        host.metrics.gfxFramePeakBytes || 0,
+        host.metrics.gfxFrameActiveBytes
+      );
+      host.metrics.gfxFrameAllocations = (host.metrics.gfxFrameAllocations || 0) + 1;
+    }
     host.u32(arena + 12, host.gfxFrame.id);
     return 0;
   }
   const f = host.gfxFrame;
   if (!f || f.s !== s || f.id !== id) return -12;
   if (action === 3) {
-    host.gfxFrame = null;
+    discardGfxFrame(host);
     return 0;
   }
   if (action !== 2) return -1;
@@ -215,12 +257,15 @@ function frameControl(host, s, arena, len) {
   if (!error && host.now() >= f.deadline) error = -8;
   if (!error && !f.initialized) error = -12;
   if (!error && host.paused) error = -5;
-  host.gfxFrame = null;
   if (error) {
+    discardGfxFrame(host);
     host.u32(arena + 20, error);
     return error;
   }
-  s.canvas = f.draft.canvas;
+  const committedCanvas = f.draft.canvas;
+  f.draft.canvas = null;
+  discardGfxFrame(host);
+  s.canvas = committedCanvas;
   host.syncOut(s);
   return host.present(s);
 }
@@ -420,6 +465,7 @@ module.exports = {
   to565,
   from565,
   execGraphics,
+  discardGfxFrame,
   blend565,
   drawBitmap565
 };

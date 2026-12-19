@@ -27,6 +27,8 @@ test('fakepod-s31 is a named profile with the board display geometry', () => {
   assert.equal(profile.display.interface, 'QSPI');
   assert.equal(profile.display.qspiClockMHz, 80);
   assert.equal(profile.display.teHz, 59.86);
+  assert.equal(profile.graphics.frameMaxPixels, 460 * 460);
+  assert.equal(profile.graphics.frameMaxTransactionBytes, 460 * 460 * 8);
   assert.deepEqual(
     listDeviceProfiles().map(p => p.id).sort(),
     ['fakepod-s31', 'generic']
