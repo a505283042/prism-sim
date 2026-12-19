@@ -16,8 +16,9 @@ PATH = Path("aster/themes/prism.preview/desktop/layout.json")
 PREF = Path("aster/system/kv/prism.ui.theme")
 TICKS = b"T 16\n" * 36
 QUERY = b"M ?\n"
+# Cold boot includes FLUX splash minimum and font warm-up before preference restore.
 BOOT = (b"I 1\nC\nA\ttest.demo\tDemo\tFixture\t1.0\ttool\n"
-        b"A\ttest.music\tMusic\tFixture\t1.0\ttool\nR\n" + TICKS)
+        b"A\ttest.music\tMusic\tFixture\t1.0\ttool\nR\n" + b"T 16\n" * 160)
 
 
 def click(x, y):
@@ -109,6 +110,7 @@ def smoke(core, firmware):
         # A fresh process restores a previously saved valid theme.
         events, _, _ = run(core, sd, BOOT + QUERY)
         require(events, "theme", ["prism.preview"])
+        assert (sd / PREF).read_bytes() == b"prism.preview\0"
         (sd / PATH).unlink()
         events, _, _ = run(core, sd, BOOT + QUERY)
         require(events, "theme", ["flux"])
