@@ -1,12 +1,12 @@
 name: Publish verified release assets
 on:
   workflow_dispatch:
-  push:
-    tags: ['sim-v*']
 permissions:
-  contents: write
+  contents: read
 jobs:
   publish:
+    # PrismOS P1.3.3.0e: inherited production publication is deliberately disabled.
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

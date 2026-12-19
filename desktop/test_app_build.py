@@ -72,10 +72,22 @@ class AppBuildTests(unittest.TestCase):
     def test_sdk_selection(self):
         with patch.dict(os.environ, {}, clear=True):
             self.assertEqual(select_sdk(self.sim), self.sdk)
-        with patch.dict(os.environ, {'PRISM_SDK': str(self.sdk)}):
+        with patch.dict(os.environ, {'PRISM_SDK': str(self.sdk)}, clear=True):
             self.assertEqual(select_sdk(self.sim), self.sdk)
         with self.assertRaisesRegex(ValueError, '找不到 Prism SDK'):
             select_sdk(self.sim, self.root / 'missing')
+
+    def test_sdk_aliases_and_explicit_precedence(self):
+        with patch.dict(os.environ, {'ASTER_SDK': str(self.sdk),
+                                     'PRISM_SDK': str(self.root / 'missing')}, clear=True):
+            self.assertEqual(select_sdk(self.sim), self.sdk)
+            with self.assertRaisesRegex(ValueError, '找不到 Prism SDK'):
+                select_sdk(self.sim, self.root / 'missing')
+        with patch.dict(os.environ, {'ASTER_SDK': str(self.root / 'missing'),
+                                     'PRISM_SDK': str(self.sdk)}, clear=True):
+            with self.assertRaisesRegex(ValueError, '找不到 Prism SDK'):
+                select_sdk(self.sim)
+            self.assertEqual(select_sdk(self.sim, self.sdk), self.sdk)
 
     def test_native_invocation_is_wasm_only_and_unsigned(self):
         workspace = self.project / 'build/prism-sim/stage'

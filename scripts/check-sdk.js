@@ -29,7 +29,8 @@ function checkSdk(root) {
   );
   for (const [name, expected] of Object.entries(lock.sha256)) {
     const bytes = fs.readFileSync(path.join(root, name));
-    const candidates = [bytes, Buffer.from(bytes.toString('utf8').replace(/\r?\n/g, '\r\n'))];
+    const lf = bytes.toString('utf8').replace(/\r\n/g, '\n');
+    const candidates = [bytes, Buffer.from(lf), Buffer.from(lf.replace(/\n/g, '\r\n'))];
     assert.ok(
       candidates.some(data => crypto.createHash('sha256').update(data).digest('hex') === expected),
       `SDK contract lock mismatch: ${name}`
@@ -88,7 +89,7 @@ if (require.main === module) {
   try {
     console.log(
       JSON.stringify(
-        checkSdk(path.resolve(process.argv[2] || path.join(__dirname, '../../prism-sdk'))),
+        checkSdk(path.resolve(process.argv[2] || process.env.ASTER_SDK || process.env.PRISM_SDK || path.join(__dirname, '../../prism-sdk'))),
         null,
         2
       )

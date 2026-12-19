@@ -43,7 +43,7 @@ wsl -d Ubuntu-22.04 -- sudo apt-get install cmake gcc-mingw-w64-x86-64-posix ffm
 .\prism-desktop.cmd --wsl Ubuntu --build --app ..\prism-sdk\apps\game.2048
 ```
 
-`prism-desktop.cmd` 默认 S31；也可指定其他 `--profile`。WSL 发行版名须使用本机实际名称。SDK 默认选择相邻 `prism-sdk`，可用 `--sdk <路径>` 或 `PRISM_SDK` 覆盖。SDK 需已配置 Python/WASM 工具链；WSL 优先使用 SDK 的 `.venv-linux/bin/python`。源码变化后退出旧窗口、再次执行同一条命令。独立 WASM 产物放在 APP 工程的 `build/prism-sim/dist/<target>/<id>.ast`；不会覆盖正式 AOT 包，也不部署到设备。编译失败则停止，不启动旧包。内嵌资源由 SDK 打包，外置资源仍用 `--resources <包含 assets 的目录>` 明确指定。
+`prism-desktop.cmd` 默认 S31；也可指定其他 `--profile`。WSL 发行版名须使用本机实际名称。SDK 默认选择相邻 `prism-sdk`，路径优先级：`--sdk <路径>` → `ASTER_SDK` → 兼容别名 `PRISM_SDK` → 相邻 `prism-sdk`。原生固件构建使用 `--firmware` → `ASTER_FIRMWARE` → 兼容别名 `PRISM_FIRMWARE` → 相邻 `PrismOS`。不隐式回退旧仓库。SDK 需已配置 Python/WASM 工具链；WSL 优先使用 SDK 的 `.venv-linux/bin/python`。源码变化后退出旧窗口、再次执行同一条命令。独立 WASM 产物放在 APP 工程的 `build/prism-sim/dist/<target>/<id>.ast`；不会覆盖正式 AOT 包，也不部署到设备。编译失败则停止，不启动旧包。内嵌资源由 SDK 打包，外置资源仍用 `--resources <包含 assets 的目录>` 明确指定。
 
 完整流程参见 [S31 APP 开发工作流](../docs/S31-APP-DEV-WORKFLOW.zh-CN.md)。
 

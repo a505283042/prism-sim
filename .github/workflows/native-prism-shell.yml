@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 2dd965f33b3d99e836d4d263fe9ae5509dec4f8a
+          ref: 2a7e71ebb8c9105ebf7277d625d29847d15918ab
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -29,15 +29,26 @@ jobs:
       - name: Verify native shell 460x460 lifecycle
         working-directory: prism-sim
         run: python desktop/smoke_native_shell.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - id: sdk
+        run: |
+          python - <<'PY'
+          import json, os, re
+          from pathlib import Path
+          revision = json.loads(Path('prism-sim/src/sdk-compat.json').read_text())['sdkCommit']
+          if not re.fullmatch(r'[0-9a-f]{40}', revision):
+              raise ValueError('SDK revision must be a full commit hash')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('revision=' + revision + '\n')
+          PY
       - uses: actions/checkout@v4
         with:
           repository: a505283042/prism-sdk
-          ref: cb12da0878bb51e969b0f6c587a7dbdba0082700
+          ref: ${{ steps.sdk.outputs.revision }}
           path: prism-sdk
       - uses: actions/checkout@v4
         with:
           repository: a505283042/prism-apps
-          ref: b6e4f6b2c05d3c13728c1122800d9ae9247406b3
+          ref: 7fc9feffc3d0c746a82bfc8e745739ab5d07e548
           path: prism-apps
           sparse-checkout: HiFiPlayer
           lfs: true

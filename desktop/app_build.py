@@ -13,7 +13,7 @@ TARGETS = ('riscv', 'xtensa')
 
 
 def select_sdk(sim_root: Path, explicit=None) -> Path:
-    configured = explicit or os.environ.get('PRISM_SDK')
+    configured = explicit or os.environ.get('ASTER_SDK') or os.environ.get('PRISM_SDK')
     sdk = Path(configured).expanduser().resolve() if configured else (
         sim_root.parent / 'prism-sdk'
     ).resolve()

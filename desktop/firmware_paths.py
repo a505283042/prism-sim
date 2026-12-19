@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def select_firmware(root, explicit=None):
-    configured = explicit or os.environ.get('PRISM_FIRMWARE')
+    configured = explicit or os.environ.get('ASTER_FIRMWARE') or os.environ.get('PRISM_FIRMWARE')
     if configured:
         return Path(configured).expanduser().resolve()
     candidate = root.parent / 'PrismOS'
