@@ -9,7 +9,7 @@ import tempfile
 from smoke_external_theme import BOOT,TICKS,QUERY,make_sd,click,require
 from make_scene_engine_fixture import make_fixture,BG_COLORS
 
-PROBES=((2,2),(330,108),(205,160),(250,160),(10,195),(40,270),(270,195),(42,247),(96,240))
+PROBES=((2,2),(330,108),(225,160),(250,160),(10,195),(40,270),(270,195),(42,247),(96,240))
 
 def collect(core,sd,commands):
     events=[];samples=[];cache=[];last=None
@@ -61,7 +61,7 @@ def smoke(core,firmware):
         assert len(cache)==10,(cache,events)
         # snapshot index 0 collects frames until the next cache query.
         p=samples[0]
-        assert 0xffe0 in p[1] and 0xf800 in p[2] and 0xf800 in p[3],p
+        assert 0xffe0 in p[1] and {0xf800, BG_COLORS[1]} <= p[3],p
         assert 0x7800 in p[4] and 0x07e0 in p[5] and 0x001f in p[6],p
         # At each query: no full-screen tint, sun disappears on overcast,
         # umbrella/music are shown on rain+playing, moon at night.

@@ -45,9 +45,7 @@ def make_fixture(sd, firmware, theme_id="prism.scene-test", variant="a"):
     layer("character",30,260,30,30,0x07e0,"character")
     layer("umbrella",30,240,30,20,0xf81f,"character",weather=16)
     layer("music",90,235,12,12,0xffe0,"effect",when="playing")
-    # This additional inactive weather variant never coexists with the
-    # other three; stacked only in fog behind system UI, still under 1 MiB.
-    # (Use select masks and distinct positions to prove cache eviction.)
+    # Foreground is a fixed independent layer; weather variants above are mutually exclusive.
     layer("foreground",0,385,460,20,0x07ff,"foreground")
     (root/"manifest.json").write_text(json.dumps(doc,indent=2)+"\n",encoding="utf-8")
     return root,doc
