@@ -368,6 +368,8 @@ class Window(QMainWindow):
         toolbar.addWidget(self.button('应用尺寸', self.apply_geometry))
         toolbar.addWidget(self.zoom)
         self.scene_time = None
+        self.scene_weather = self.scene_motion = self.scene_music_preview = None
+        self.scene_last = None
         if getattr(args, 'storybook', False):
             self.scene_time = QComboBox()
             for title, minute in [('真实时间', -1), ('清晨 06:00', 360), ('上午 10:00', 600),
@@ -382,6 +384,24 @@ class Window(QMainWindow):
             self.scene_time.currentIndexChanged.connect(
                 lambda _: self.native_command(f'D {self.scene_time.currentData()}'))
             toolbar.addWidget(self.scene_time)
+            self.scene_weather = QComboBox()
+            for i, title in enumerate(('无天气', '晴', '多云', '阴', '雨', '雪', '雾')):
+                self.scene_weather.addItem(title, i)
+            self.scene_weather.setCurrentIndex(('unknown', 'clear', 'cloudy', 'overcast',
+                                                'rain', 'snow', 'fog').index(getattr(args, 'scene_weather', 'unknown')))
+            self.scene_weather.setToolTip('虚拟天气预览，不连接在线天气服务')
+            self.scene_motion = QPushButton('动画')
+            self.scene_motion.setCheckable(True)
+            self.scene_motion.setChecked(not getattr(args, 'scene_static', False))
+            self.scene_music_preview = QPushButton('音乐预览')
+            self.scene_music_preview.setCheckable(True)
+            self.scene_music_preview.setChecked(getattr(args, 'scene_playing', False))
+            self.scene_music_preview.setToolTip('仅预览音乐动效，不播放声音；真实后台播放也会触发')
+            self.scene_weather.currentIndexChanged.connect(self.sync_scene_state)
+            self.scene_motion.toggled.connect(self.sync_scene_state)
+            self.scene_music_preview.toggled.connect(self.sync_scene_state)
+            for widget in (self.scene_weather, self.scene_motion, self.scene_music_preview):
+                toolbar.addWidget(widget)
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -676,6 +696,8 @@ class Window(QMainWindow):
         if not core.waitForStarted(5000):
             raise RuntimeError('系统界面进程启动失败')
         self.sync_catalog()
+        self.scene_last = None
+        self.sync_scene_state()
         if self.active:
             self.native_command('H')
         elif getattr(self.args, 'storybook', False) and (width, height) == (460, 460):
@@ -1085,11 +1107,24 @@ class Window(QMainWindow):
         if slot < self.profile['touch']:
             self.native_command(f'P {action} {x} {y} {slot}')
 
+    def sync_scene_state(self, *_):
+        if (self.scene_weather is None or not self.core or
+                self.core.state() != QProcess.ProcessState.Running or self.native_size != (460, 460)):
+            return
+        player = self.system_media.player
+        actual = player is not None and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        state = (self.scene_weather.currentData(), int(actual or self.scene_music_preview.isChecked()),
+                 int(self.scene_motion.isChecked()))
+        if state != self.scene_last:
+            self.scene_last = state
+            self.native_command('J %d %d %d' % state)
+
     def tick(self):
         if not self.core or self.core.state() != QProcess.ProcessState.Running:
             return
         if self.pending_tick:
             return
+        self.sync_scene_state()
         now = time.monotonic()
         elapsed = max(1, min(100, int((now - self.last_tick) * 1000)))
         self.last_tick = now
@@ -1466,6 +1501,9 @@ def parse_args(argv=None):
     parser.add_argument('--theme-poc', action='store_true', help='Request external desktop layout from virtual SD (requires POC native build)')
     parser.add_argument('--storybook', action='store_true', help='Request Storybook from the virtual SD (storybook native build required)')
     parser.add_argument('--scene-minute', type=int, default=-1, help='Storyboard local minute 0–1439, or -1 for real time')
+    parser.add_argument('--scene-weather', choices=('unknown', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'fog'), default='unknown')
+    parser.add_argument('--scene-static', action='store_true', help='Freeze Storybook animation')
+    parser.add_argument('--scene-playing', action='store_true', help='Preview music effects without audio')
     parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
     parser.add_argument(
         '--seed-local',
@@ -1490,6 +1528,8 @@ def parse_args(argv=None):
         parser.error('select only one external theme')
     if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not args.storybook):
         parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
+    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing):
+        parser.error('scene preview flags require --storybook')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
     if args.build and not args.app:

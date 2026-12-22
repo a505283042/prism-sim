@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 302e71e1feb5bd3e32c0a1d4043ff94d87baaa92
+          ref: 03e28d77da7b2fe91b086235af854852ba4579c1
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -35,6 +35,9 @@ jobs:
       - name: Verify Storybook five-period native desktop and fallback
         working-directory: prism-sim
         run: python desktop/smoke_storybook.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Verify Storybook animated native pixels and expanded budget rollback
+        working-directory: prism-sim
+        run: python desktop/smoke_storybook_animation.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - id: sdk
         run: |
           python - <<'PY'

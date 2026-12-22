@@ -6,6 +6,7 @@
 #endif
 #ifdef CONFIG_PRISM_STORYBOOK_POC
 extern bool prism_storybook_preview_minute(int minute);
+extern bool prism_storybook_preview_state(int weather, int playing, int motion);
 #endif
 #include "ui_lvgl.h"
 #include <lvgl.h>
@@ -93,6 +94,14 @@ int main(int argc, char **argv)
             desktop_app();
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
 #ifdef CONFIG_PRISM_STORYBOOK_POC
+        } else if (strncmp(line, "J ", 2) == 0) {
+            int weather, playing, motion;
+            char extra;
+            if (sscanf(line + 2, "%d %d %d %c", &weather, &playing, &motion, &extra) == 3 &&
+                prism_storybook_preview_state(weather, playing, motion))
+                desktop_event("scene_state", "accepted");
+            else
+                desktop_event("scene_state", "rejected");
         } else if (strncmp(line, "D ", 2) == 0) {
             int minute;
             char extra;

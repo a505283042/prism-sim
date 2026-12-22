@@ -133,3 +133,8 @@ Copy-Item .\desktop\fixtures\external-theme\layout.json (Join-Path $theme 'layou
 实际天气、精灵动画、外部安装/卸载包及 S31 硬件尚未启用；`sprites` 必须为空。
 真实 SD/用户曲库不得用于自动化。资源缺失、非法或尺寸不匹配时回退原主题/FLUX。
 `--storybook-poc` 仅影响 desktop CMake，不改变物理固件构建选项。
+
+
+### P1.4.2c — Storybook 动画预览（仅 Windows / native host）
+
+沿用 `--storybook-poc` 构建及 `--storybook` 启动；将独立主题目录 prism.storybook 放入当前 profile 的 shared/sd/aster/themes/。动画默认开启。工具栏支持五时段、晴/多云/阴/雨/雪/雾、动画暂停、音乐预览；`--scene-weather rain`、`--scene-static`、`--scene-playing` 可复现状态。音乐预览不播放声音，实际 system-owned QMediaPlayer 的播放状态也可触发图层。天气是本机手动注入，不请求网络。原始 RGB565+A8 帧由 native LVGL 展开为 ARGB8888，在 UI owner 内最多 10Hz 更新。切入 APP / 设置 / APP 列表 / 快捷面板 或熄屏时暂停动画，卸载释放所有图层。坏资源或实际展开预算超限回退 FLUX。主题素材不随 APP 安装包分发，不烧进固件。S31 真机尚未启用此适配器。
