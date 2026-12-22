@@ -83,7 +83,7 @@ def smoke(core, firmware):
         commands = (BOOT + QUERY + b"M prism.preview\n" + TICKS + QUERY +
                     click(230, 140) + b"H\nM flux\n" + TICKS + QUERY +
                     b"R\n" + TICKS + QUERY + click(230, 188) + b"H\nR\n" +
-                    TICKS + QUERY + click(230, 420) + TICKS + QUERY)
+                    TICKS + QUERY + click(330, 420) + TICKS + QUERY)
         events, pixels, logs = run(core, sd, commands)
         require(events, "theme", ["flux", "prism.preview", "prism.preview",
                                   "prism.preview", "prism.preview", "flux"])

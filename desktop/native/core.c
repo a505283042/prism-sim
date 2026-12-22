@@ -4,6 +4,9 @@
 #include "ui_shell.h"
 #include "prism_theme_layout.h"
 #endif
+#ifdef CONFIG_PRISM_STORYBOOK_POC
+extern bool prism_storybook_preview_minute(int minute);
+#endif
 #include "ui_lvgl.h"
 #include <lvgl.h>
 #include <stdio.h>
@@ -89,12 +92,26 @@ int main(int argc, char **argv)
 #endif
             desktop_app();
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#ifdef CONFIG_PRISM_STORYBOOK_POC
+        } else if (strncmp(line, "D ", 2) == 0) {
+            int minute;
+            char extra;
+            if (sscanf(line + 2, "%d %c", &minute, &extra) == 1 &&
+                prism_storybook_preview_minute(minute))
+                desktop_event("scene_time", "accepted");
+            else
+                desktop_event("scene_time", "rejected");
+#endif
         } else if (strncmp(line, "M ", 2) == 0) {
             const char *id = line + 2;
             if (strcmp(id, "?") == 0)
                 desktop_event("theme", aster_ui_shell_theme_id());
             else if (!foreground && (strcmp(id, PRISM_LAYOUT_THEME_ID) == 0 ||
-                                    strcmp(id, "flux") == 0) &&
+                                    strcmp(id, "flux") == 0
+#ifdef CONFIG_PRISM_STORYBOOK_POC
+                                    || strcmp(id, "prism.storybook") == 0
+#endif
+                                    ) &&
                      aster_ui_shell_theme_request_id(id))
                 desktop_event("theme_request", "queued");
             else

@@ -294,7 +294,7 @@ class Window(QMainWindow):
         self.bootstrap = None
         self.installing_bootstrap = False
         self.startup_app = getattr(args, 'app', None)
-        self.debug_mode = bool(self.startup_app or getattr(args, 'theme_poc', False))
+        self.debug_mode = bool(self.startup_app or getattr(args, 'theme_poc', False) or getattr(args, 'storybook', False))
         self.import_busy = False
         self.import_serial = 0
         self.import_request = None
@@ -367,6 +367,21 @@ class Window(QMainWindow):
             toolbar.addWidget(widget)
         toolbar.addWidget(self.button('应用尺寸', self.apply_geometry))
         toolbar.addWidget(self.zoom)
+        self.scene_time = None
+        if getattr(args, 'storybook', False):
+            self.scene_time = QComboBox()
+            for title, minute in [('真实时间', -1), ('清晨 06:00', 360), ('上午 10:00', 600),
+                                  ('午后 14:00', 840), ('黄昏 18:00', 1080), ('夜晚 22:00', 1320)]:
+                self.scene_time.addItem(title, minute)
+            initial = getattr(args, 'scene_minute', -1)
+            index = self.scene_time.findData(initial)
+            if index < 0:
+                self.scene_time.addItem(f'{initial // 60:02}:{initial % 60:02}', initial)
+                index = self.scene_time.count() - 1
+            self.scene_time.setCurrentIndex(index)
+            self.scene_time.currentIndexChanged.connect(
+                lambda _: self.native_command(f'D {self.scene_time.currentData()}'))
+            toolbar.addWidget(self.scene_time)
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -663,6 +678,9 @@ class Window(QMainWindow):
         self.sync_catalog()
         if self.active:
             self.native_command('H')
+        elif getattr(self.args, 'storybook', False) and (width, height) == (460, 460):
+            self.native_command(f'D {self.scene_time.currentData()}')
+            self.native_command('M prism.storybook')
         elif getattr(self.args, 'theme_poc', False) and (width, height) == (460, 460):
             self.native_command('M prism.preview')
         self.last_tick = time.monotonic()
@@ -1446,6 +1464,8 @@ def parse_args(argv=None):
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--theme-poc', action='store_true', help='Request external desktop layout from virtual SD (requires POC native build)')
+    parser.add_argument('--storybook', action='store_true', help='Request Storybook from the virtual SD (storybook native build required)')
+    parser.add_argument('--scene-minute', type=int, default=-1, help='Storyboard local minute 0–1439, or -1 for real time')
     parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
     parser.add_argument(
         '--seed-local',
@@ -1464,8 +1484,12 @@ def parse_args(argv=None):
     for dimension in (args.width, args.height):
         if dimension is not None and not 240 <= dimension <= 1280:
             parser.error('尺寸范围为 240..1280')
-    if args.theme_poc and (args.profile != 'fakepod-s31' or args.width not in (None, 460) or args.height not in (None, 460)):
-        parser.error('--theme-poc requires the FakePod S31 460x460 profile')
+    if (args.theme_poc or args.storybook) and (args.profile != 'fakepod-s31' or args.width not in (None, 460) or args.height not in (None, 460)):
+        parser.error('external theme preview requires the FakePod S31 460x460 profile')
+    if args.theme_poc and args.storybook:
+        parser.error('select only one external theme')
+    if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not args.storybook):
+        parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
     if args.build and not args.app:

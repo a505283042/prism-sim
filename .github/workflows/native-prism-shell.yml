@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: c590f0ee4f226a25a2aa19b758d04db6e88b5445
+          ref: 302e71e1feb5bd3e32c0a1d4043ff94d87baaa92
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -25,13 +25,16 @@ jobs:
           python -m unittest discover -s desktop -p test_app_build.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
-        run: python desktop/build_native.py --firmware ../PrismOS --external-theme-poc
+        run: python desktop/build_native.py --firmware ../PrismOS --storybook-poc
       - name: Verify native shell 460x460 lifecycle
         working-directory: prism-sim
         run: python desktop/smoke_native_shell.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - name: Verify external desktop layout and rollback
         working-directory: prism-sim
         run: python desktop/smoke_external_theme.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Verify Storybook five-period native desktop and fallback
+        working-directory: prism-sim
+        run: python desktop/smoke_storybook.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - id: sdk
         run: |
           python - <<'PY'

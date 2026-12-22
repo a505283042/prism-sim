@@ -79,9 +79,15 @@ static const char *mapped(const char *path, char *out, size_t n)
         return NULL;
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
     /* The user-chosen virtual SD root is trusted; refuse symlink/reparse
-     * descendants for the one development layout. No path comes from JSON.
-     * This is not a general production resource-package sandbox. */
-    if (!strcmp(path, PRISM_LAYOUT_FILE)) {
+     * descendants for development layouts and Storybook scene resources.
+     * The root is trusted and must not be modified concurrently; this is
+     * not a general production package sandbox or TOCTOU guarantee. */
+    if (!strcmp(path, PRISM_LAYOUT_FILE)
+#ifdef CONFIG_PRISM_STORYBOOK_POC
+        || !strncmp(path, "/SD:/aster/themes/prism.storybook/",
+                    sizeof("/SD:/aster/themes/prism.storybook/") - 1)
+#endif
+        ) {
         for (char *p = out + strlen(sd_root) + 1; ; ++p) {
             if (*p != '/' && *p != 0) continue;
             char saved = *p;

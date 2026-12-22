@@ -113,3 +113,23 @@ Copy-Item .\desktop\fixtures\external-theme\layout.json (Join-Path $theme 'layou
 ```
 
 预览模式使用本地固件系统字体，无需先安装商城。安装一个现有 WASM APP，再用列表启动、主页返回。外部布局采用 schema 1 的受限 JSON，支持时钟、分页 APP 列表、返回 FLUX 和可选标题、颜色及组件顺序；仅为 460×460 预览。重新启动或重新挂载主题读取布局；无效、缺失文件回退 FLUX。预览文件仅是本机开发夹具，不是生产主题安装包，不运行脚本，不包含字体，也未接入商城或物理设备。Linux CI 使用真实 LVGL 核心测试文件驱动布局、点击启动事件、H/R 前后台交接、持久化及失败回退。
+
+
+### P1.4.2b 手绘五时段 Storybook（仅桌面实验）
+
+需 PrismOS 同名候选分支，且单独构建实验原生 core。资源包不在 Git 仓库；
+将用户本地 `prism.storybook` 文件夹（manifest.json 及 backgrounds/）放入独立虚拟 SD：
+`state/p1-4-2b/fakepod-s31/shared/sd/aster/themes/prism.storybook/`。
+请勿覆盖原虚拟曲库或已有 FLUX/preview 状态。
+
+```powershell
+.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --storybook-poc
+.\prism-desktop.cmd --profile fakepod-s31 --state .\state\p1-4-2b --storybook
+```
+
+工具栏可选真实时间、清晨、上午、午后、黄昏、夜晚；也可传 `--scene-minute 1080`。
+主题读取真实 S31 460×460 RGB565 背景，原生 LVGL 绘制时钟、日期、网路/电量、APP 列表及设置/FLUX 按钮。
+点击 APP 列表启动已安装应用；HiFi 已登记时可点女孩区域进入 HiFi。
+实际天气、精灵动画、外部安装/卸载包及 S31 硬件尚未启用；`sprites` 必须为空。
+真实 SD/用户曲库不得用于自动化。资源缺失、非法或尺寸不匹配时回退原主题/FLUX。
+`--storybook-poc` 仅影响 desktop CMake，不改变物理固件构建选项。
