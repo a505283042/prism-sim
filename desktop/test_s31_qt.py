@@ -103,25 +103,24 @@ class S31QtTest(unittest.TestCase):
 
             # Opt-in CI verifies the entire external desktop -> real guest -> same
             # desktop path, with no preinstalled Store or network provisioning.
-            if os.environ.get('PRISM_SIM_EXTERNAL_THEME_POC') == '1':
-                card = Path(state) / 'preview'
-                layout = card / 'fakepod-s31/shared/sd/aster/themes/prism.preview/desktop/layout.json'
-                layout.parent.mkdir(parents=True)
-                shutil.copy2(ROOT / 'desktop/fixtures/external-theme/layout.json', layout)
+            if os.environ.get('PRISM_SIM_SCENE_ENGINE') == '1':
+                from make_scene_engine_fixture import make_fixture, BG_COLORS
+                card = Path(state) / 'scene-engine'
+                make_fixture(card / 'fakepod-s31/shared/sd', ROOT.parent / 'PrismOS')
                 pref = card / 'fakepod-s31/shared/sd/aster/system/kv/prism.ui.theme'
-                preview = Window(parse_args(['--profile', 'fakepod-s31', '--theme-poc',
+                preview = Window(parse_args(['--profile', 'fakepod-s31', '--scene-theme', 'prism.scene-test',
+                                             '--scene-minute', '600',
                                              '--state', str(card), '--smoke']))
                 preview.show()
 
                 def is_preview():
-                    if not pref.is_file() or pref.read_bytes() != b'prism.preview\0':
+                    if not pref.is_file() or pref.read_bytes() != b'prism.scene\0':
                         return False
                     image = preview.screen.image
                     if image.width() != 460:
                         return False
                     c = image.pixelColor(2, 2)
-                    return all(abs(a-b) <= 7 for a, b in
-                               zip((c.red(), c.green(), c.blue()), (0x14, 0x26, 0x3a)))
+                    return ((c.red() >> 3) << 11 | (c.green() >> 2) << 5 | (c.blue() >> 3)) == BG_COLORS[1]
 
                 try:
                     until(is_preview)
@@ -131,10 +130,14 @@ class S31QtTest(unittest.TestCase):
                         a['id'] == 'aster.game.2048' for a in preview.catalog))
                     pump(.5)
                     self.assertTrue(preview.save_screenshot(out / 'external-home.png'))
-                    # Select the row by touch, not by calling start_app directly.
-                    preview.touch(1, 230, 140, 0)
+                    # Open the manifest-defined catalog, then select its first row.
+                    preview.touch(1, 80, 430, 0)
+                    pump(.15)
+                    preview.touch(3, 80, 430, 0)
+                    pump(.3)
+                    preview.touch(1, 230, 175, 0)
                     pump(.2)
-                    preview.touch(3, 230, 140, 0)
+                    preview.touch(3, 230, 175, 0)
                     until(lambda: preview.active and preview.active['id'] == 'aster.game.2048')
                     pump()
                     self.assertTrue(preview.save_screenshot(out / 'external-2048.png'))
@@ -147,3 +150,4 @@ class S31QtTest(unittest.TestCase):
                     (out / 'external-qt.log').write_text(preview.logs.toPlainText(), encoding='utf-8')
                     preview.close()
                     app.processEvents()
+

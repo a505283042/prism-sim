@@ -402,6 +402,7 @@ class Window(QMainWindow):
             self.scene_music_preview.toggled.connect(self.sync_scene_state)
             for widget in (self.scene_weather, self.scene_motion, self.scene_music_preview):
                 toolbar.addWidget(widget)
+            toolbar.addWidget(self.button('主题缓存', self.show_scene_cache))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -695,6 +696,9 @@ class Window(QMainWindow):
         core.start(str(executable), [str(width), str(height), str(self.sd())])
         if not core.waitForStarted(5000):
             raise RuntimeError('系统界面进程启动失败')
+        if getattr(self.args, 'storybook', False):
+            self.native_command(f"G {getattr(self.args, 'scene_cache_mib', None) or 2}")
+            self.native_command(f"F {getattr(self.args, 'scene_theme', None) or 'prism.storybook'}")
         self.sync_catalog()
         self.scene_last = None
         self.sync_scene_state()
@@ -702,7 +706,7 @@ class Window(QMainWindow):
             self.native_command('H')
         elif getattr(self.args, 'storybook', False) and (width, height) == (460, 460):
             self.native_command(f'D {self.scene_time.currentData()}')
-            self.native_command('M prism.storybook')
+            self.native_command('M prism.scene')
         elif getattr(self.args, 'theme_poc', False) and (width, height) == (460, 460):
             self.native_command('M prism.preview')
         self.last_tick = time.monotonic()
@@ -823,6 +827,8 @@ class Window(QMainWindow):
                     self.send_bridge({'type': 'volume', 'volume': volume})
                 elif action == 'theme_request':
                     self.log('外部主题实验请求：' + value)
+                elif action in ('scene_select', 'scene_budget', 'scene_cache'):
+                    self.log(f'{action}: {value}')
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
             elif kind == 3:
@@ -1106,6 +1112,10 @@ class Window(QMainWindow):
     def touch(self, action, x, y, slot):
         if slot < self.profile['touch']:
             self.native_command(f'P {action} {x} {y} {slot}')
+
+    def show_scene_cache(self):
+        self.logs.setVisible(True)
+        self.native_command('G ?')
 
     def sync_scene_state(self, *_):
         if (self.scene_weather is None or not self.core or
@@ -1499,9 +1509,12 @@ def parse_args(argv=None):
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--theme-poc', action='store_true', help='Request external desktop layout from virtual SD (requires POC native build)')
-    parser.add_argument('--storybook', action='store_true', help='Request Storybook from the virtual SD (storybook native build required)')
+    parser.add_argument('--storybook', action='store_true', help='Select prism.storybook through the common scene engine')
+    parser.add_argument('--scene-theme', help='Select a schema-2 scene ID (prism.<name>) from virtual SD')
     parser.add_argument('--scene-minute', type=int, default=-1, help='Storyboard local minute 0–1439, or -1 for real time')
     parser.add_argument('--scene-weather', choices=('unknown', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'fog'), default='unknown')
+    parser.add_argument('--scene-cache-mib', type=int, choices=(1, 2, 3),
+                        help='Schema-2 theme cache limit in MiB (default 2; schema 1 stays 512 KiB)')
     parser.add_argument('--scene-static', action='store_true', help='Freeze Storybook animation')
     parser.add_argument('--scene-playing', action='store_true', help='Preview music effects without audio')
     parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
@@ -1519,6 +1532,14 @@ def parse_args(argv=None):
     parser.add_argument('--build', action='store_true', help='Build APP project to an isolated WASM AST before launch')
     parser.add_argument('--sdk', help='Prism SDK source checkout for --build (default: sibling prism-sdk)')
     args = parser.parse_args(argv)
+    if args.scene_theme:
+        import re
+        if (len(args.scene_theme) >= 48 or args.scene_theme == 'prism.scene' or
+                not re.fullmatch(r'prism\.[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*', args.scene_theme)):
+            parser.error('invalid scene theme ID')
+        if args.storybook and args.scene_theme != 'prism.storybook':
+            parser.error('select one scene ID')
+        args.storybook = True
     for dimension in (args.width, args.height):
         if dimension is not None and not 240 <= dimension <= 1280:
             parser.error('尺寸范围为 240..1280')
@@ -1528,7 +1549,7 @@ def parse_args(argv=None):
         parser.error('select only one external theme')
     if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not args.storybook):
         parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
-    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing):
+    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing or args.scene_cache_mib is not None):
         parser.error('scene preview flags require --storybook')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
@@ -1579,3 +1600,4 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+

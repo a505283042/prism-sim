@@ -1,0 +1,106 @@
+"""Native LVGL unified scene engine: two data IDs, ordered pixels, actual
+resident/peak cache, active-state eviction, UI actions and failure rescue."""
+import argparse
+import json
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from smoke_external_theme import BOOT,TICKS,QUERY,make_sd,click,require
+from make_scene_engine_fixture import make_fixture,BG_COLORS
+
+PROBES=((2,2),(330,108),(205,160),(250,160),(10,195),(40,270),(270,195),(42,247),(96,240))
+
+def collect(core,sd,commands):
+    events=[];samples=[];cache=[];last=None
+    with tempfile.TemporaryFile() as stream:
+        p=subprocess.run([str(core),"460","460",str(sd)],input=commands+b"Q\n",
+                         stdout=stream,stderr=subprocess.PIPE,timeout=60)
+        assert p.returncode==0,p.stderr.decode(errors="replace")
+        stream.seek(0)
+        while header:=stream.read(12):
+            magic,kind,size=struct.unpack("<III",header)
+            assert magic==0x4d495341 and size<=8+460*460*2
+            body=stream.read(size);assert len(body)==size
+            if kind==1:
+                assert struct.unpack_from("<II",body)==(460,460)
+                last=[struct.unpack_from("<H",body,8+(y*460+x)*2)[0] for x,y in PROBES]
+                if samples:
+                    for values,pixel in zip(samples[-1],last):
+                        values.add(pixel)
+            elif kind==2:
+                action,_,value=body.decode().partition("\t")
+                events.append((action,value))
+                if action=="scene_cache":
+                    cache.append(dict((k,int(v)) for k,v in (pair.split("=") for pair in value.split())))
+                    samples.append([{x} for x in last] if last is not None else [set() for _ in PROBES])
+    return events,samples,cache
+
+def smoke(core,firmware):
+    with tempfile.TemporaryDirectory(prefix="prism-engine-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        root,a=make_fixture(sd,firmware,"prism.storybook")
+        _,b=make_fixture(sd,firmware,"prism.flux","b")
+        # Input is sent before first tick, so persisted generic shell route
+        # cannot mount a theme without the requested resource identity.
+        commands=(b"G 1\nF prism.storybook\n"+BOOT+b"D 600\nJ 1 0 1\nM prism.scene\n"+
+                  TICKS+QUERY+b"G ?\n"+TICKS+b"G ?\n"+
+                  b"J 3 0 0\n"+TICKS+b"G ?\n"+
+                  b"J 4 1 0\n"+TICKS+b"G ?\n"+
+                  b"J 6 0 0\n"+TICKS+b"G ?\n"+
+                  b"D 1320\nJ 1 0 0\n"+TICKS+b"G ?\n"+
+                  b"G 3\nF prism.flux\nM flux\n"+TICKS+QUERY+b"G ?\n"+
+                  b"F prism.flux\nD 600\nJ 1 0 0\nM prism.scene\n"+TICKS+QUERY+b"G ?\n"+
+                  click(375,430)+click(230,175)+b"H\n"+TICKS+b"G ?\n"+
+                  b"R\n"+TICKS+QUERY+b"G ?\n")
+        events,samples,cache=collect(core,sd,commands)
+        require(events,"theme",["prism.scene","flux","prism.scene","prism.scene"])
+        require(events,"scene_select",["accepted","rejected","accepted"])
+        require(events,"scene_budget",["accepted","rejected"])
+        require(events,"launch",["test.demo"])
+        assert len(cache)==10,(cache,events)
+        # snapshot index 0 collects frames until the next cache query.
+        p=samples[0]
+        assert 0xffe0 in p[1] and 0xf800 in p[2] and 0xf800 in p[3],p
+        assert 0x7800 in p[4] and 0x07e0 in p[5] and 0x001f in p[6],p
+        # At each query: no full-screen tint, sun disappears on overcast,
+        # umbrella/music are shown on rain+playing, moon at night.
+        assert 0xffe0 not in samples[2][1],samples[2]
+        assert 0x8410 in samples[2][6],samples[2]
+        assert 0xf81f in samples[3][7] and 0xffe0 in samples[3][8],samples[3]
+        assert 0xffff in samples[5][1] and BG_COLORS[4] in samples[5][0],samples[5]
+        for i,c in enumerate(cache):
+            assert c["limit"]==1024*1024 and c["peak"]+16384<=c["limit"],(i,c)
+            if i in (6,8):
+                assert c["resident"]==c["peak"]==c["schema"]==0,(i,c)
+            else:
+                assert c["schema"]==2 and c["resident"]>512*1024,(i,c)
+        assert cache[3]["resident"]>cache[2]["resident"],cache
+        assert cache[5]["resident"]==cache[0]["resident"],cache
+        assert cache[7]["resident"]==cache[9]["resident"],cache
+        assert (BG_COLORS[1]^0xffff) in samples[7][0] and 0x03e0 in samples[7][4],samples[7]
+        print("PASS: independent resource IDs and UI coordinates, layered RGB565 pixels, motion and conditions")
+        print("PASS: 1 MiB active-only cache, weather eviction, peak, APP cleanup and remount",cache)
+        # Missing inactive asset, old schema, mismatched ID: fail closed.
+        for failure in ("missing","legacy","wrong-id","over-budget"):
+            sd=Path(td)/failure;make_sd(sd,firmware)
+            root,doc=make_fixture(sd,firmware)
+            if failure=="missing":
+                (root/doc["layers"][6]["path"]).unlink() # fog even when clear
+            elif failure=="legacy": doc["schema"]=1
+            elif failure=="wrong-id": doc["id"]="prism.other"
+            else:
+                layer=dict(doc["layers"][3],path="layers/ly-huge.rgb565a8",width=460,height=250,x=0,y=160,frames=2,fps=1)
+                doc["layers"].append(layer)
+                (root/layer["path"]).write_bytes(bytes(460*250*2*3))
+            (root/"manifest.json").write_text(json.dumps(doc),encoding="utf-8")
+            events,_,_=collect(core,sd,b"G 1\nF prism.scene-test\n"+BOOT+b"J 1 0 1\nM prism.scene\n"+TICKS+QUERY)
+            require(events,"theme",["flux"])
+        print("PASS: missing inactive asset, old schema, mismatched ID and budget rejected safely")
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--core",type=Path,required=True)
+    p.add_argument("--firmware",type=Path,required=True)
+    args=p.parse_args()
+    smoke(args.core.resolve(),args.firmware.resolve())

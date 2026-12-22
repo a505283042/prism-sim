@@ -115,26 +115,20 @@ Copy-Item .\desktop\fixtures\external-theme\layout.json (Join-Path $theme 'layou
 预览模式使用本地固件系统字体，无需先安装商城。安装一个现有 WASM APP，再用列表启动、主页返回。外部布局采用 schema 1 的受限 JSON，支持时钟、分页 APP 列表、返回 FLUX 和可选标题、颜色及组件顺序；仅为 460×460 预览。重新启动或重新挂载主题读取布局；无效、缺失文件回退 FLUX。预览文件仅是本机开发夹具，不是生产主题安装包，不运行脚本，不包含字体，也未接入商城或物理设备。Linux CI 使用真实 LVGL 核心测试文件驱动布局、点击启动事件、H/R 前后台交接、持久化及失败回退。
 
 
-### P1.4.2b 手绘五时段 Storybook（仅桌面实验）
+### P1.4.2d.1：统一 UI 场景引擎（Windows / native host）
 
-需 PrismOS 同名候选分支，且单独构建实验原生 core。资源包不在 Git 仓库；
-将用户本地 `prism.storybook` 文件夹（manifest.json 及 backgrounds/）放入独立虚拟 SD：
-`state/p1-4-2b/fakepod-s31/shared/sd/aster/themes/prism.storybook/`。
-请勿覆盖原虚拟曲库或已有 FLUX/preview 状态。
+本分支 scene-engine 构建只有通用 `prism.scene` 数据引擎和 FLUX 启动/救援，不使用旧 Storybook schema 1 或 preview/layout.json。物理固件的已有主题暂保留，直到真机门通过。可用相同 renderer 切换不同的 schema 2 主题 ID，无须每个主题编译不同 C 代码。菜单按钮、位置、配色由 manifest.ui 定义，真实系统操作仍在 UI owner。旧 Storybook 包需要重新制作为分层 schema 2 资源；正式原画尚未完成。
+
+Windows PowerShell（在 prism-sim 仓库根目录；独立虚拟 SD）：
 
 ```powershell
-.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --storybook-poc
-.\prism-desktop.cmd --profile fakepod-s31 --state .\state\p1-4-2b --storybook
+.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --scene-engine
+$state = Join-Path $PWD 'state\p1-4-2d1'
+$sd = Join-Path $state 'fakepod-s31\shared\sd'
+.\.venv\Scripts\python.exe desktop/make_scene_engine_fixture.py --sd $sd --firmware ..\PrismOS --id prism.scene-test
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --scene-theme prism.scene-test --scene-cache-mib 1 --scene-minute 600
 ```
 
-工具栏可选真实时间、清晨、上午、午后、黄昏、夜晚；也可传 `--scene-minute 1080`。
-主题读取真实 S31 460×460 RGB565 背景，原生 LVGL 绘制时钟、日期、网路/电量、APP 列表及设置/FLUX 按钮。
-点击 APP 列表启动已安装应用；HiFi 已登记时可点女孩区域进入 HiFi。
-实际天气、精灵动画、外部安装/卸载包及 S31 硬件尚未启用；`sprites` 必须为空。
-真实 SD/用户曲库不得用于自动化。资源缺失、非法或尺寸不匹配时回退原主题/FLUX。
-`--storybook-poc` 仅影响 desktop CMake，不改变物理固件构建选项。
+这个 fixture 是彩色几何诊断块，不是最终正式主题，不覆盖已有目录。可再生成 `--id prism.scene-test-b --variant b`，以 `--scene-theme prism.scene-test-b` 启动，验证不同主题数据、同一引擎。使用 `--scene-theme prism.storybook` 选择以后制作的手绘主题；`--storybook` 只作为命令行简写，不接受旧资源。每次启动指定资源 ID；shell 路由 KV 不是具体资源 ID，后续完善通用主题管理器。下拉天气/五时段，音乐预览、动画冻结、主题缓存按钮显示实际 native resident/peak。缓存 1/2/3 MiB，默认 2 MiB；文件长度、遮挡、峰值及数据身份严格检查。在同一引擎中试验景物、云、天体、人物、雨伞、雾等数据层，不做全屏压暗。雨雪程序粒子保留，雾由独立素材定义。未知/旧/缺文件/超预算回退 FLUX，不涉及真机、生产发布、网络天气。
 
-
-### P1.4.2c — Storybook 动画预览（仅 Windows / native host）
-
-沿用 `--storybook-poc` 构建及 `--storybook` 启动；将独立主题目录 prism.storybook 放入当前 profile 的 shared/sd/aster/themes/。动画默认开启。工具栏支持五时段、晴/多云/阴/雨/雪/雾、动画暂停、音乐预览；`--scene-weather rain`、`--scene-static`、`--scene-playing` 可复现状态。音乐预览不播放声音，实际 system-owned QMediaPlayer 的播放状态也可触发图层。天气是本机手动注入，不请求网络。原始 RGB565+A8 帧由 native LVGL 展开为 ARGB8888，在 UI owner 内最多 10Hz 更新。切入 APP / 设置 / APP 列表 / 快捷面板 或熄屏时暂停动画，卸载释放所有图层。坏资源或实际展开预算超限回退 FLUX。主题素材不随 APP 安装包分发，不烧进固件。S31 真机尚未启用此适配器。
+详见相邻 PrismOS 的 docs/SCENE_ENGINE.zh-CN.md。独立的旧外部布局试验构建参数仍仅用于此前阶段，不属于本次正式引擎的格式。

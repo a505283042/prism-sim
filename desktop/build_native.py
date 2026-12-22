@@ -21,7 +21,8 @@ def main():
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--firmware', help='Explicit PrismOS (or legacy Aster) checkout')
     parser.add_argument('--external-theme-poc', action='store_true', help='Enable local development-only external desktop layout')
-    parser.add_argument('--storybook-poc', action='store_true', help='Enable desktop-only five-period Storybook preview')
+    parser.add_argument('--scene-engine', '--storybook-poc', dest='storybook_poc', action='store_true',
+                        help='Enable the desktop-only unified scene engine (schema 2)')
     args = parser.parse_args()
     poc = '-DPRISM_EXTERNAL_THEME_POC=' + ('ON' if args.external_theme_poc or args.storybook_poc else 'OFF')
     story = '-DPRISM_STORYBOOK_POC=' + ('ON' if args.storybook_poc else 'OFF')
@@ -74,3 +75,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

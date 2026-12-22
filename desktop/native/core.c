@@ -5,8 +5,12 @@
 #include "prism_theme_layout.h"
 #endif
 #ifdef CONFIG_PRISM_STORYBOOK_POC
-extern bool prism_storybook_preview_minute(int minute);
-extern bool prism_storybook_preview_state(int weather, int playing, int motion);
+extern bool prism_scene_engine_preview_minute(int minute);
+extern bool prism_scene_engine_preview_state(int weather, int playing, int motion);
+extern bool prism_scene_engine_preview_budget(int mib);
+extern bool prism_scene_engine_select(const char *id);
+extern void prism_scene_engine_preview_cache(uint32_t *limit, uint32_t *resident,
+                                          uint32_t *peak, uint32_t *schema);
 #endif
 #include "ui_lvgl.h"
 #include <lvgl.h>
@@ -94,11 +98,31 @@ int main(int argc, char **argv)
             desktop_app();
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
 #ifdef CONFIG_PRISM_STORYBOOK_POC
+        } else if (strncmp(line, "F ", 2) == 0) {
+            if (!foreground && prism_scene_engine_select(line + 2))
+                desktop_event("scene_select", "accepted");
+            else
+                desktop_event("scene_select", "rejected");
+        } else if (strncmp(line, "G ", 2) == 0) {
+            int mib;
+            char extra;
+            if (strcmp(line + 2, "?") == 0) {
+                uint32_t limit, resident, peak, schema;
+                char stats[128];
+                prism_scene_engine_preview_cache(&limit, &resident, &peak, &schema);
+                snprintf(stats, sizeof(stats), "schema=%u limit=%u resident=%u peak=%u",
+                         (unsigned)schema, (unsigned)limit, (unsigned)resident, (unsigned)peak);
+                desktop_event("scene_cache", stats);
+            } else if (sscanf(line + 2, "%d %c", &mib, &extra) == 1 &&
+                       prism_scene_engine_preview_budget(mib))
+                desktop_event("scene_budget", "accepted");
+            else
+                desktop_event("scene_budget", "rejected");
         } else if (strncmp(line, "J ", 2) == 0) {
             int weather, playing, motion;
             char extra;
             if (sscanf(line + 2, "%d %d %d %c", &weather, &playing, &motion, &extra) == 3 &&
-                prism_storybook_preview_state(weather, playing, motion))
+                prism_scene_engine_preview_state(weather, playing, motion))
                 desktop_event("scene_state", "accepted");
             else
                 desktop_event("scene_state", "rejected");
@@ -106,7 +130,7 @@ int main(int argc, char **argv)
             int minute;
             char extra;
             if (sscanf(line + 2, "%d %c", &minute, &extra) == 1 &&
-                prism_storybook_preview_minute(minute))
+                prism_scene_engine_preview_minute(minute))
                 desktop_event("scene_time", "accepted");
             else
                 desktop_event("scene_time", "rejected");
@@ -115,10 +139,11 @@ int main(int argc, char **argv)
             const char *id = line + 2;
             if (strcmp(id, "?") == 0)
                 desktop_event("theme", aster_ui_shell_theme_id());
-            else if (!foreground && (strcmp(id, PRISM_LAYOUT_THEME_ID) == 0 ||
-                                    strcmp(id, "flux") == 0
+            else if (!foreground && (strcmp(id, "flux") == 0
 #ifdef CONFIG_PRISM_STORYBOOK_POC
-                                    || strcmp(id, "prism.storybook") == 0
+                                    || strcmp(id, "prism.scene") == 0
+#else
+                                    || strcmp(id, PRISM_LAYOUT_THEME_ID) == 0
 #endif
                                     ) &&
                      aster_ui_shell_theme_request_id(id))
@@ -151,3 +176,4 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+
