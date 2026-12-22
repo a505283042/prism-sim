@@ -26,7 +26,7 @@ def fixture(sd):
     return root, doc
 
 def capture(core, sd, commands):
-    events, groups = [], []
+    events, groups, last_pixels = [], [], None
     with tempfile.TemporaryFile() as stream:
         p = subprocess.run([str(core), "460", "460", str(sd)],
                            input=commands+b"Q\n", stdout=stream, stderr=subprocess.PIPE, timeout=50)
@@ -41,11 +41,16 @@ def capture(core, sd, commands):
                 action, _, value = body.decode().partition("\t")
                 events.append((action, value))
                 if action == "theme":
-                    groups.append([set() for _ in PROBES])
-            elif kind == 1 and groups:
+                    # A frozen scene need not flush again; the latest native
+                    # framebuffer is still the displayed frame at the query.
+                    assert last_pixels is not None
+                    groups.append([{pixel} for pixel in last_pixels])
+            elif kind == 1:
                 assert struct.unpack_from("<II", body) == (460, 460)
-                for i,(x,y) in enumerate(PROBES):
-                    groups[-1][i].add(struct.unpack_from("<H", body, 8+(y*460+x)*2)[0])
+                last_pixels = [struct.unpack_from("<H", body, 8+(y*460+x)*2)[0] for x,y in PROBES]
+                if groups:
+                    for i, pixel in enumerate(last_pixels):
+                        groups[-1][i].add(pixel)
     return events, groups
 
 def smoke(core, firmware):
