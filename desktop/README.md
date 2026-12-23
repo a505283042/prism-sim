@@ -148,3 +148,19 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 ```
 
 工具栏“角色”选择人物/动物编号，动画开关控制淡出淡入与位移；主题缓存查看实际峰值，时段可预览局部混色、遮挡及夜灯。素材生成器不覆盖已有主题目录，重复生成请另选 state。原生测试 `smoke_scene_engine.py` 加入遮罩、角色 Alpha/独立切换、缓存和 APP 返回检查。本轮不包含独立角色包安装器、Scene Studio 新导出器或正式原画。
+
+
+### P1.4.2d.4 轻量级 2D 合成后端
+
+保持 schema 2 资源不变，使用 `--scene-renderer 2d` 选择实验合成器。默认 `lvgl` 作为对照。建议首次使用 2 MiB，实际峰值可通过“主题缓存”查询；2D 输出画布额外占 423200 B，已明确计入预算。未着色的精灵直接使用 packed RGB565A8。工具栏“重绘统计”显示最近场景合成矩形/像素、累计全屏合成次数和有效更新次数，不等于实际 LCD 刷新吞吐。
+
+```powershell
+cd D:\ESP32\prism-sim
+.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --scene-engine
+$state = Join-Path $PWD 'state\p1-4-2d4'
+$sd = Join-Path $state 'fakepod-s31\shared\sd'
+.\.venv\Scripts\python.exe desktop/make_scene_engine_fixture.py --firmware ..\PrismOS --sd $sd --id prism.actor-test --variant actors
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --scene-theme prism.actor-test --scene-renderer 2d --scene-cache-mib 2 --scene-minute 600
+```
+
+测试资源不覆盖正式 Storybook。首次生成后可以直接重复启动；如需重生成，使用新 state。该阶段不需要更新已有用户手绘 PNG 或角色清单，也不烧录 S31。真机条带输出及硬件加速后续验证。

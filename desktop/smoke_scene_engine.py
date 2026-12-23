@@ -98,15 +98,15 @@ def smoke(core,firmware):
             require(events,"theme",["flux"])
         print("PASS: missing inactive asset, old schema, mismatched ID and budget rejected safely")
 
-def smoke_actors(core,firmware):
+def smoke_actors(core,firmware,renderer=0):
     with tempfile.TemporaryDirectory(prefix="prism-actors-") as td:
         sd=Path(td)/"sd";make_sd(sd,firmware)
         make_fixture(sd,firmware,"prism.actor-test","actors")
         probes=((2,2),(52,201),(87,201),(59,195),(30,238),(160,285),(160,340),(65,209))
         settle=TICKS*2
-        commands=(b"G 1\nF prism.actor-test\n"+BOOT+b"D 600\nJ 1 0 1\nM prism.scene\n"+
-                  TICKS+QUERY+b"V ?\nG ?\n"+
-                  b"V 1 2\nV 2 2\nV 1 9\n"+settle+b"V ?\nG ?\n"+
+        commands=(f"K {renderer}\nG 1\nF prism.actor-test\n".encode()+BOOT+b"D 600\nJ 1 0 1\nM prism.scene\n"+
+                  TICKS+QUERY+b"V ?\nG ?\nK ?\nK 0\n"+
+                  b"V 1 2\nV 2 2\nV 1 9\n"+settle+b"V ?\nG ?\nK ?\n"+
                   b"V 2 2\n"+settle+b"V ?\nG ?\n"+
                   b"D 1050\n"+TICKS+b"G ?\n"+
                   b"D 1320\n"+TICKS+b"G ?\n"+
@@ -120,6 +120,15 @@ def smoke_actors(core,firmware):
                 for action,value in events if action=="scene_actors"]
         assert [(x["person_active"],x["pet_active"]) for x in states]==[(1,1),(2,1),(2,2),(1,2),(1,2)],states
         assert all(x["person_phase"]==x["pet_phase"]==0 for x in states),states
+        require(events,"scene_renderer",["accepted","rejected"])
+        damages=[dict((k,int(v)) for k,v in (pair.split("=") for pair in value.split()))
+                 for action,value in events if action=="scene_damage"]
+        assert len(damages)==2 and all(d["renderer"]==renderer for d in damages),damages
+        if renderer:
+            assert damages[0]["full"]==damages[0]["updates"]==1,damages
+            # Character animation must not redraw a whole composition canvas.
+            assert damages[1]["full"]==1 and damages[1]["updates"]>damages[0]["updates"],damages
+            assert cache[0]["resident"]>=2*460*460*2,cache
         assert len(cache)==9,cache
         # The masked half restores the exact background; transparent half
         # retains far cloud. Near cloud is above mask. Fade creates a blended
@@ -138,7 +147,7 @@ def smoke_actors(core,firmware):
         assert cache[0]["resident"]==cache[1]["resident"]==cache[2]["resident"],cache
         assert cache[0]["peak"]==cache[1]["peak"]==cache[2]["peak"],cache
         assert cache[6]["resident"]==cache[8]["resident"],cache
-        print("PASS: actor independent exit/enter, intermediate alpha, static swap, cache, remount; occlusion and nonaccumulating tint")
+        print(f"PASS renderer={renderer}: actor independent exit/enter, intermediate alpha, static swap, cache, remount; occlusion and nonaccumulating tint",damages)
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
@@ -147,4 +156,6 @@ if __name__=="__main__":
     args=p.parse_args()
     smoke(args.core.resolve(),args.firmware.resolve())
     smoke_actors(args.core.resolve(),args.firmware.resolve())
+    smoke_actors(args.core.resolve(),args.firmware.resolve(),renderer=1)
+
 

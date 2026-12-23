@@ -5,6 +5,9 @@
 #include "prism_theme_layout.h"
 #endif
 #ifdef CONFIG_PRISM_STORYBOOK_POC
+extern bool prism_scene_engine_preview_renderer(int mode);
+extern void prism_scene_engine_preview_damage(uint32_t *mode, uint32_t *rects, uint32_t *pixels,
+                                               uint32_t *full, uint32_t *updates);
 extern bool prism_scene_engine_preview_minute(int minute);
 extern bool prism_scene_engine_preview_state(int weather, int playing, int motion);
 extern bool prism_scene_engine_preview_budget(int mib);
@@ -120,6 +123,22 @@ int main(int argc, char **argv)
                 desktop_event("scene_budget", "accepted");
             else
                 desktop_event("scene_budget", "rejected");
+        } else if (strncmp(line, "K ", 2) == 0) {
+            int mode;
+            char extra;
+            if (strcmp(line + 2, "?") == 0) {
+                uint32_t mode_out, rects, pixels, full, updates;
+                char stats[160];
+                prism_scene_engine_preview_damage(&mode_out, &rects, &pixels, &full, &updates);
+                snprintf(stats, sizeof(stats), "renderer=%u rects=%u pixels=%u full=%u updates=%u",
+                         (unsigned)mode_out, (unsigned)rects, (unsigned)pixels,
+                         (unsigned)full, (unsigned)updates);
+                desktop_event("scene_damage", stats);
+            } else if (!foreground && sscanf(line + 2, "%d %c", &mode, &extra) == 1 &&
+                       prism_scene_engine_preview_renderer(mode))
+                desktop_event("scene_renderer", "accepted");
+            else
+                desktop_event("scene_renderer", "rejected");
         } else if (strncmp(line, "V ", 2) == 0) {
             int slot, variant;
             char extra;
@@ -195,5 +214,6 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+
 
 

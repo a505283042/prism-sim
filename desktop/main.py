@@ -404,6 +404,7 @@ class Window(QMainWindow):
                 toolbar.addWidget(widget)
             toolbar.addWidget(self.button('角色', lambda: self.native_command('V ?')))
             toolbar.addWidget(self.button('主题缓存', self.show_scene_cache))
+            toolbar.addWidget(self.button('重绘统计', self.show_scene_damage))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -698,6 +699,7 @@ class Window(QMainWindow):
         if not core.waitForStarted(5000):
             raise RuntimeError('系统界面进程启动失败')
         if getattr(self.args, 'storybook', False):
+            self.native_command('K 1' if getattr(self.args, 'scene_renderer', 'lvgl') == '2d' else 'K 0')
             self.native_command(f"G {getattr(self.args, 'scene_cache_mib', None) or 2}")
             self.native_command(f"F {getattr(self.args, 'scene_theme', None) or 'prism.storybook'}")
         self.sync_catalog()
@@ -830,7 +832,7 @@ class Window(QMainWindow):
                     self.log('外部主题实验请求：' + value)
                 elif action == 'scene_actors':
                     QTimer.singleShot(0, lambda v=value: self.choose_scene_actor(v))
-                elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor'):
+                elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor', 'scene_renderer', 'scene_damage'):
                     self.log(f'{action}: {value}')
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
@@ -1132,6 +1134,10 @@ class Window(QMainWindow):
         if ok:
             _, slot, variant = next(item for item in choices if item[0] == selected)
             self.native_command(f'V {slot} {variant}')
+
+    def show_scene_damage(self):
+        self.logs.setVisible(True)
+        self.native_command('K ?')
 
     def show_scene_cache(self):
         self.logs.setVisible(True)
@@ -1535,6 +1541,8 @@ def parse_args(argv=None):
     parser.add_argument('--scene-weather', choices=('unknown', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'fog'), default='unknown')
     parser.add_argument('--scene-cache-mib', type=int, choices=(1, 2, 3),
                         help='Schema-2 theme cache limit in MiB (default 2; schema 1 stays 512 KiB)')
+    parser.add_argument('--scene-renderer', choices=('lvgl', '2d'), default='lvgl',
+                        help='Select reference LVGL image objects or experimental 2D compositor')
     parser.add_argument('--scene-static', action='store_true', help='Freeze Storybook animation')
     parser.add_argument('--scene-playing', action='store_true', help='Preview music effects without audio')
     parser.add_argument('--no-media-player', action='store_true', help='Disable the S31 desktop media service')
@@ -1569,7 +1577,7 @@ def parse_args(argv=None):
         parser.error('select only one external theme')
     if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not args.storybook):
         parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
-    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing or args.scene_cache_mib is not None):
+    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing or args.scene_cache_mib is not None or args.scene_renderer != 'lvgl'):
         parser.error('scene preview flags require --storybook')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
@@ -1620,5 +1628,6 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
 
 
