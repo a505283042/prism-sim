@@ -23,6 +23,7 @@ jobs:
         run: |
           python -m unittest discover -s desktop -p test_firmware_paths.py -v
           python -m unittest discover -s desktop -p test_app_build.py -v
+          python -m unittest discover -s desktop -p test_scene_time_options.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
         run: python desktop/build_native.py --firmware ../PrismOS --scene-engine

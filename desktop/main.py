@@ -45,6 +45,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QComboBox,
     QSpinBox,
+    QSlider,
+    QDialogButtonBox,
     QFileDialog,
     QMessageBox,
     QPlainTextEdit,
@@ -63,6 +65,7 @@ from device_profiles import fakepod_profile, bridge_profile_options
 from firmware_paths import runtime_firmware
 from app_build import compile_project
 from system_media import SystemMedia
+from scene_time_options import preview_times
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
 FIRMWARE_ROOT = runtime_firmware(ROOT)
@@ -372,8 +375,9 @@ class Window(QMainWindow):
         self.scene_last = None
         if getattr(args, 'storybook', False):
             self.scene_time = QComboBox()
-            for title, minute in [('真实时间', -1), ('清晨 06:00', 360), ('上午 10:00', 600),
-                                  ('午后 14:00', 840), ('黄昏 18:00', 1080), ('夜晚 22:00', 1320)]:
+            scene_id = getattr(args, 'scene_theme', None) or 'prism.storybook'
+            manifest = self.sd() / 'aster/themes' / scene_id / 'manifest.json'
+            for title, minute in preview_times(manifest):
                 self.scene_time.addItem(title, minute)
             initial = getattr(args, 'scene_minute', -1)
             index = self.scene_time.findData(initial)
@@ -384,6 +388,7 @@ class Window(QMainWindow):
             self.scene_time.currentIndexChanged.connect(
                 lambda _: self.native_command(f'D {self.scene_time.currentData()}'))
             toolbar.addWidget(self.scene_time)
+            toolbar.addWidget(self.button('时间', self.scene_time_dialog))
             self.scene_weather = QComboBox()
             for i, title in enumerate(('无天气', '晴', '多云', '阴', '雨', '雪', '雾')):
                 self.scene_weather.addItem(title, i)
@@ -600,6 +605,42 @@ class Window(QMainWindow):
         self.status.setText(message)
         if not self.args.smoke:
             QMessageBox.warning(self, 'PrismOS', message)
+
+    def scene_time_dialog(self):
+        if self.scene_time is None:
+            return
+        initial = self.scene_time.currentData()
+        if initial < 0:
+            now = time.localtime()
+            initial = now.tm_hour * 60 + now.tm_min
+        dialog = QDialog(self)
+        dialog.setWindowTitle('场景时间预览')
+        layout = QVBoxLayout(dialog)
+        label = QLabel()
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, 1439)
+        slider.setValue(initial)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok |
+                                   QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        for widget in (label, slider, buttons):
+            layout.addWidget(widget)
+        def preview(value):
+            label.setText(f'{value // 60:02}:{value % 60:02}')
+            self.native_command(f'D {value}')
+        slider.valueChanged.connect(preview)
+        preview(initial)
+        if dialog.exec():
+            minute = slider.value()
+            index = self.scene_time.findData(minute)
+            if index < 0:
+                self.scene_time.addItem(f'{minute // 60:02}:{minute % 60:02}', minute)
+                index = self.scene_time.count() - 1
+            self.scene_time.setCurrentIndex(index)
+            self.native_command(f'D {minute}')
+        else:
+            self.native_command(f'D {self.scene_time.currentData()}')
 
     def state(self):
         current = self.state_base / self.profile_key
@@ -1628,6 +1669,7 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
 
 
 

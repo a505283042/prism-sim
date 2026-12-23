@@ -191,3 +191,4 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 时间轴读取主题清单，预览分钟只覆盖时钟，不改变系统时间。不同时间段可指向同一个
 RGB565 文件，仍可独立配置 sprite 显隐、前景着色和日夜文字。静态背景一次仅驻留一张。
 诊断夹具：`python desktop/make_scene_engine_fixture.py --sd <isolated-sd> --id prism.timeline-test --variant timeline`。
+时间下拉框从当前主题的 timeline 读取时段起点（09 个默认时段有中文名），旧五时段主题仍使用原预设。点击「时间」拖动 0–1439 分钟，实时发送 D 预览，取消恢复原选择；真实时间选项仍可恢复系统时钟。
