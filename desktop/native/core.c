@@ -8,6 +8,8 @@
 extern bool prism_scene_engine_preview_minute(int minute);
 extern bool prism_scene_engine_preview_state(int weather, int playing, int motion);
 extern bool prism_scene_engine_preview_budget(int mib);
+extern bool prism_scene_engine_preview_actor(int slot, int variant);
+extern void prism_scene_engine_preview_actors(uint32_t *counts, uint32_t *active, uint32_t *phases);
 extern bool prism_scene_engine_select(const char *id);
 extern void prism_scene_engine_preview_cache(uint32_t *limit, uint32_t *resident,
                                           uint32_t *peak, uint32_t *schema);
@@ -118,6 +120,23 @@ int main(int argc, char **argv)
                 desktop_event("scene_budget", "accepted");
             else
                 desktop_event("scene_budget", "rejected");
+        } else if (strncmp(line, "V ", 2) == 0) {
+            int slot, variant;
+            char extra;
+            if (strcmp(line + 2, "?") == 0) {
+                uint32_t counts[2], active[2], phases[2];
+                char stats[160];
+                prism_scene_engine_preview_actors(counts, active, phases);
+                snprintf(stats, sizeof(stats),
+                         "person=%u pet=%u person_active=%u pet_active=%u person_phase=%u pet_phase=%u",
+                         (unsigned)counts[0], (unsigned)counts[1], (unsigned)active[0],
+                         (unsigned)active[1], (unsigned)phases[0], (unsigned)phases[1]);
+                desktop_event("scene_actors", stats);
+            } else if (!foreground && sscanf(line + 2, "%d %d %c", &slot, &variant, &extra) == 2 &&
+                       prism_scene_engine_preview_actor(slot, variant))
+                desktop_event("scene_actor", "accepted");
+            else
+                desktop_event("scene_actor", "rejected");
         } else if (strncmp(line, "J ", 2) == 0) {
             int weather, playing, motion;
             char extra;
@@ -176,4 +195,5 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+
 

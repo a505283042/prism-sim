@@ -402,6 +402,7 @@ class Window(QMainWindow):
             self.scene_music_preview.toggled.connect(self.sync_scene_state)
             for widget in (self.scene_weather, self.scene_motion, self.scene_music_preview):
                 toolbar.addWidget(widget)
+            toolbar.addWidget(self.button('角色', lambda: self.native_command('V ?')))
             toolbar.addWidget(self.button('主题缓存', self.show_scene_cache))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
@@ -827,7 +828,9 @@ class Window(QMainWindow):
                     self.send_bridge({'type': 'volume', 'volume': volume})
                 elif action == 'theme_request':
                     self.log('外部主题实验请求：' + value)
-                elif action in ('scene_select', 'scene_budget', 'scene_cache'):
+                elif action == 'scene_actors':
+                    QTimer.singleShot(0, lambda v=value: self.choose_scene_actor(v))
+                elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor'):
                     self.log(f'{action}: {value}')
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
@@ -1112,6 +1115,23 @@ class Window(QMainWindow):
     def touch(self, action, x, y, slot):
         if slot < self.profile['touch']:
             self.native_command(f'P {action} {x} {y} {slot}')
+
+    def choose_scene_actor(self, value):
+        self.log('scene_actors: ' + value)
+        stats = dict(pair.split('=') for pair in value.split())
+        choices = []
+        for slot, name, label in ((1, 'person', '人物'), (2, 'pet', '动物')):
+            for variant in range(1, int(stats.get(name, '0')) + 1):
+                if variant != int(stats.get(name + '_active', '0')):
+                    choices.append((f'{label} {variant}', slot, variant))
+        if not choices:
+            self.log('当前主题没有可切换的角色素材，请先加载具有角色变体的主题。')
+            return
+        selected, ok = QInputDialog.getItem(self, '切换角色', '请选择：',
+                                            [item[0] for item in choices], 0, False)
+        if ok:
+            _, slot, variant = next(item for item in choices if item[0] == selected)
+            self.native_command(f'V {slot} {variant}')
 
     def show_scene_cache(self):
         self.logs.setVisible(True)
@@ -1600,4 +1620,5 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
+
 

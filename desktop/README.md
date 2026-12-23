@@ -132,3 +132,19 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 这个 fixture 是彩色几何诊断块，不是最终正式主题，不覆盖已有目录。可再生成 `--id prism.scene-test-b --variant b`，以 `--scene-theme prism.scene-test-b` 启动，验证不同主题数据、同一引擎。使用 `--scene-theme prism.storybook` 选择以后制作的手绘主题；`--storybook` 只作为命令行简写，不接受旧资源。每次启动指定资源 ID；shell 路由 KV 不是具体资源 ID，后续完善通用主题管理器。下拉天气/五时段，音乐预览、动画冻结、主题缓存按钮显示实际 native resident/peak。缓存 1/2/3 MiB，默认 2 MiB；文件长度、遮挡、峰值及数据身份严格检查。在同一引擎中试验景物、云、天体、人物、雨伞、雾等数据层，不做全屏压暗。雨雪程序粒子保留，雾由独立素材定义。未知/旧/缺文件/超预算回退 FLUX，不涉及真机、生产发布、网络天气。
 
 详见相邻 PrismOS 的 docs/SCENE_ENGINE.zh-CN.md。独立的旧外部布局试验构建参数仍仅用于此前阶段，不属于本次正式引擎的格式。
+
+
+### P1.4.2d.3 角色、遮罩、光照预览
+
+使用 `--scene-engine` 构建，`--scene-theme prism.actor-test` 启动。先以独立 state 生成纯色诊断素材，不覆盖 Storybook（真实美术需另外制作）：
+
+```powershell
+cd D:\ESP32\prism-sim
+$state = Join-Path $PWD 'state\p1-4-2d3'
+$sd = Join-Path $state 'fakepod-s31\shared\sd'
+.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --scene-engine
+.\.venv\Scripts\python.exe desktop/make_scene_engine_fixture.py --firmware ..\PrismOS --sd $sd --id prism.actor-test --variant actors
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --scene-theme prism.actor-test --scene-minute 600
+```
+
+工具栏“角色”选择人物/动物编号，动画开关控制淡出淡入与位移；主题缓存查看实际峰值，时段可预览局部混色、遮挡及夜灯。素材生成器不覆盖已有主题目录，重复生成请另选 state。原生测试 `smoke_scene_engine.py` 加入遮罩、角色 Alpha/独立切换、缓存和 APP 返回检查。本轮不包含独立角色包安装器、Scene Studio 新导出器或正式原画。

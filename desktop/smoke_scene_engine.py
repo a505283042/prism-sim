@@ -11,7 +11,7 @@ from make_scene_engine_fixture import make_fixture,BG_COLORS
 
 PROBES=((2,2),(330,108),(225,160),(250,160),(10,195),(40,270),(270,195),(42,247),(96,240))
 
-def collect(core,sd,commands):
+def collect(core,sd,commands,probes=PROBES):
     events=[];samples=[];cache=[];last=None
     with tempfile.TemporaryFile() as stream:
         p=subprocess.run([str(core),"460","460",str(sd)],input=commands+b"Q\n",
@@ -24,7 +24,7 @@ def collect(core,sd,commands):
             body=stream.read(size);assert len(body)==size
             if kind==1:
                 assert struct.unpack_from("<II",body)==(460,460)
-                last=[struct.unpack_from("<H",body,8+(y*460+x)*2)[0] for x,y in PROBES]
+                last=[struct.unpack_from("<H",body,8+(y*460+x)*2)[0] for x,y in probes]
                 if samples:
                     for values,pixel in zip(samples[-1],last):
                         values.add(pixel)
@@ -33,7 +33,7 @@ def collect(core,sd,commands):
                 events.append((action,value))
                 if action=="scene_cache":
                     cache.append(dict((k,int(v)) for k,v in (pair.split("=") for pair in value.split())))
-                    samples.append([{x} for x in last] if last is not None else [set() for _ in PROBES])
+                    samples.append([{x} for x in last] if last is not None else [set() for _ in probes])
     return events,samples,cache
 
 def smoke(core,firmware):
@@ -98,9 +98,53 @@ def smoke(core,firmware):
             require(events,"theme",["flux"])
         print("PASS: missing inactive asset, old schema, mismatched ID and budget rejected safely")
 
+def smoke_actors(core,firmware):
+    with tempfile.TemporaryDirectory(prefix="prism-actors-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        make_fixture(sd,firmware,"prism.actor-test","actors")
+        probes=((2,2),(52,201),(87,201),(59,195),(30,238),(160,285),(160,340),(65,209))
+        settle=TICKS*2
+        commands=(b"G 1\nF prism.actor-test\n"+BOOT+b"D 600\nJ 1 0 1\nM prism.scene\n"+
+                  TICKS+QUERY+b"V ?\nG ?\n"+
+                  b"V 1 2\nV 2 2\nV 1 9\n"+settle+b"V ?\nG ?\n"+
+                  b"V 2 2\n"+settle+b"V ?\nG ?\n"+
+                  b"D 1050\n"+TICKS+b"G ?\n"+
+                  b"D 1320\n"+TICKS+b"G ?\n"+
+                  b"D 600\n"+TICKS+b"G ?\n"+
+                  b"J 1 0 0\nV 1 1\n"+TICKS+b"V ?\nG ?\n"+
+                  b"H\n"+TICKS+b"V 1 2\nG ?\nR\n"+TICKS+QUERY+b"V ?\nG ?\n")
+        events,samples,cache=collect(core,sd,commands,probes)
+        require(events,"theme",["prism.scene","prism.scene"])
+        require(events,"scene_actor",["accepted","rejected","rejected","accepted","accepted","rejected"])
+        states=[dict((k,int(v)) for k,v in (pair.split("=") for pair in value.split()))
+                for action,value in events if action=="scene_actors"]
+        assert [(x["person_active"],x["pet_active"]) for x in states]==[(1,1),(2,1),(2,2),(1,2),(1,2)],states
+        assert all(x["person_phase"]==x["pet_phase"]==0 for x in states),states
+        assert len(cache)==9,cache
+        # The masked half restores the exact background; transparent half
+        # retains far cloud. Near cloud is above mask. Fade creates a blended
+        # intermediate color while still only holding one actor variant.
+        assert BG_COLORS[1] in samples[0][1] and 0xf800 in samples[0][2] and 0xffff in samples[0][3],samples[0]
+        assert 0xf800 in samples[0][5] and any(c not in (0xf800,0x07e0,BG_COLORS[1]) for c in samples[0][5]),samples[0]
+        assert 0x07e0 in samples[1][5] and 0xffff in samples[1][6],samples[1]
+        assert 0xf81f in samples[2][6],samples[2]
+        assert BG_COLORS[3] in samples[3][1] and 0x03e0 in samples[3][4],samples[3]
+        assert BG_COLORS[4] in samples[4][1] and 0x001f in samples[4][4] and 0xffe0 in samples[4][7],samples[4]
+        assert 0x07e0 in samples[5][4],samples[5]
+        for i,c in enumerate(cache):
+            assert c["peak"]+16384<=c["limit"],(i,c)
+            if i==7: assert c["resident"]==0,c
+        # Same-sized actor variants must not grow the resident or peak cache.
+        assert cache[0]["resident"]==cache[1]["resident"]==cache[2]["resident"],cache
+        assert cache[0]["peak"]==cache[1]["peak"]==cache[2]["peak"],cache
+        assert cache[6]["resident"]==cache[8]["resident"],cache
+        print("PASS: actor independent exit/enter, intermediate alpha, static swap, cache, remount; occlusion and nonaccumulating tint")
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core",type=Path,required=True)
     p.add_argument("--firmware",type=Path,required=True)
     args=p.parse_args()
     smoke(args.core.resolve(),args.firmware.resolve())
+    smoke_actors(args.core.resolve(),args.firmware.resolve())
+
