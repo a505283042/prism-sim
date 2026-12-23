@@ -170,3 +170,17 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 ### P1.4.2d.5 — 长动画与资源驻留
 
 使用同名 d.5 firmware/simulator 分支（schema 2 保持不变），建议 `--scene-renderer 2d --scene-cache-mib 2`。主题目录没有固定总容量门；清单与文件仍严格预检。1–2 帧整载，3–1024 帧使用每图层两个 bank，按当前帧 seek，成功后发布，非活动资源不驻留；2D 未着色帧 packed 3B/pixel，参考 renderer/着色层 expanded 4B/pixel。缓存统计是实际 resident/peak，不是磁盘文件总长。预算继续保留 16KiB scratch、最高 3MiB；2D 额外画布计入。原生 smoke 增加 60/120 帧两天气资源、实际像素变化、缓存不随文件帧数增长、hide/remount、截短非活动文件拒绝。同步 UI owner 需求读仍有 I/O 延迟风险，未完成异步预取或 S31/QoS 实测。
+
+### P1.4.2d.7 路径与远近缩放（诊断）
+
+同名 firmware/simulator 分支，使用 `--scene-renderer 2d`。独立 state，不覆盖已有 Storybook 素材。以下诊断为彩色矩形（不是手绘鸟）；用于检查进出屏、逐帧动作、变大小、遮挡与局部刷新。正式鸟素材由 Scene Studio 后续编辑器或手写 schema 2 track 导入。
+
+```powershell
+$state = Join-Path $PWD 'state\p1-4-2d7'
+$sd = Join-Path $state 'fakepod-s31\shared\sd'
+.\.venv\Scripts\python.exe desktop/build_native.py --firmware ..\PrismOS --wsl Ubuntu --scene-engine
+.\.venv\Scripts\python.exe desktop/make_scene_engine_fixture.py --firmware ..\PrismOS --sd $sd --id prism.path-test --variant paths
+.\prism-desktop.cmd --wsl Ubuntu --profile fakepod-s31 --state $state --scene-theme prism.path-test --scene-renderer 2d --scene-cache-mib 2 --scene-minute 600 --scene-weather clear
+```
+
+路径有 2–8 组位置/比例/透明度关键帧、锚点；实际图像每帧仍来自源文件，不保存缩放后的副本。仅 native Prism2D 支持；LVGL 对照后端回退。真实 S31、音频并发及功耗尚未验收。

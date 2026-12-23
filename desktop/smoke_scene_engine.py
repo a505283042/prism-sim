@@ -198,6 +198,32 @@ def smoke_stream(core,firmware,renderer):
         print(f"PASS renderer={renderer}: streamed 60/120 frames, bank-only cache and inactive length rescue",cache)
 
 
+def smoke_paths(core,firmware):
+    with tempfile.TemporaryDirectory(prefix="prism-paths-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        make_fixture(sd,firmware,"prism.path-test","paths")
+        # Collect several full cycles independently of tick phase. The central
+        # off-axis probe requires enlargement; the mask must stay background.
+        commands=(b"K 1\nG 2\nF prism.path-test\n"+BOOT+
+                  b"D 600\nJ 1 0 1\nM prism.scene\n"+TICKS+QUERY+b"G ?\n"+
+                  TICKS*9+b"G ?\nK ?\nH\n"+TICKS+b"G ?\n")
+        events,samples,cache=collect(core,sd,commands,
+                    probes=((80,220),(220,237),(210,220),(330,220)))
+        require(events,"theme",["prism.scene"])
+        assert len(cache)==3 and cache[-1]["resident"]==0,cache
+        assert cache[0]["resident"]==cache[1]["resident"]==2*460*460*2+32*24*3*2+10*40*3,cache
+        colors={0xf800,0xffe0}
+        for probe in (0,1,3):
+            assert samples[0][probe]&colors and BG_COLORS[1] in samples[0][probe],samples[0]
+        assert samples[0][2]=={BG_COLORS[1]},samples[0]
+        damage=[dict(pair.split("=") for pair in value.split()) for action,value in events if action=="scene_damage"]
+        assert damage and int(damage[-1]["full"])==1 and int(damage[-1]["updates"])>1,damage
+        events,_,_=collect(core,sd,b"K 0\nG 2\nF prism.path-test\n"+BOOT+
+                            b"D 600\nJ 1 0 1\nM prism.scene\n"+TICKS+QUERY)
+        require(events,"theme",["flux"])
+        print("PASS: signed path, scale, occlusion, dirty replay, source cache and LVGL rescue")
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core",type=Path,required=True)
@@ -208,6 +234,7 @@ if __name__=="__main__":
     smoke_actors(args.core.resolve(),args.firmware.resolve(),renderer=1)
     for renderer in (0,1):
         smoke_stream(args.core.resolve(),args.firmware.resolve(),renderer)
+    smoke_paths(args.core.resolve(),args.firmware.resolve())
 
 
 

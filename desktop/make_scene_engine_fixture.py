@@ -32,6 +32,23 @@ def make_fixture(sd, firmware, theme_id="prism.scene-test", variant="a"):
                     role=role,periods=periods,weather=weather,when=when,motion=motion,
                     travel=travel,cycle_ms=cycle_ms))
         (root/rel).write_bytes(struct.pack("<HB",color,alpha)*(w*h))
+    if variant == "paths":
+        # Six-frame synthetic motion; visibly different frame colors. The bird
+        # passes behind the fixed A8 mask, scales up, and leaves the screen.
+        layer("bird",20,220,32,24,0xf800,"effect")
+        bird=doc["layers"][-1]
+        bird.update(frames=6,fps=10,motion="path",anchor=[500,500],track=[
+            [0,-40,220,500,255],[500,80,220,1000,255],
+            [1000,210,220,2000,255],[1500,330,220,1000,255],
+            [2000,500,220,500,255]])
+        (root/bird["path"]).write_bytes(b"".join(
+            struct.pack("<HB",color,255)*(32*24)
+            for color in (0xf800,0xffe0)*3))
+        layer("mask",205,200,10,40,0,"landscape")
+        doc["layers"][-1]["occluder"]=1
+        (root/"manifest.json").write_text(json.dumps(doc,indent=2)+"\n",encoding="utf-8")
+        return root,doc
+
     if variant == "actors":
         # Independent diagnostic tiles, no actual character artwork.
         layer("far",20,185,100,35,0xf800,"cloud")
@@ -76,7 +93,7 @@ if __name__=="__main__":
     p.add_argument("--sd",type=Path,required=True,help="isolated profile's shared/sd folder")
     p.add_argument("--firmware",type=Path,required=True)
     p.add_argument("--id",default="prism.scene-test")
-    p.add_argument("--variant",choices=("a","b","actors"),default="a")
+    p.add_argument("--variant",choices=("a","b","actors","paths"),default="a")
     args=p.parse_args()
     root,_=make_fixture(args.sd.resolve(),args.firmware.resolve(),args.id,args.variant)
     print("Synthetic diagnostics only:",root)
