@@ -250,6 +250,47 @@ def smoke_timeline(core,firmware,renderer):
         print(f"PASS renderer={renderer}: 9 periods, 8 files, midnight wrap, shared morning/afternoon sky and independent tint")
 
 
+def smoke_weather_skies(core,firmware,renderer):
+    # Change weather at an identical minute; change time while staying in
+    # rain/snow; then return to the timeline sky. No extra resident sky buffer.
+    with tempfile.TemporaryDirectory(prefix="prism-weather-skies-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        root,doc=make_fixture(sd,firmware,"prism.weather-test","timeline")
+        colors={"rain":0x39e7,"rain-night":0x2104,"snow":0xef7d,"snow-night":0x4a69}
+        doc["weather_sky"]={}
+        for name,color in colors.items():
+            rel=f"backgrounds/bg-{name}.rgb565"
+            doc["weather_sky"][name]=rel
+            (root/rel).write_bytes(struct.pack("<H",color)*(460*460))
+        (root/"manifest.json").write_text(json.dumps(doc),encoding="utf-8")
+        states=((600,1,0x07e0),(600,4,colors["rain"]),(600,5,colors["snow"]),
+                (1170,5,colors["snow-night"]),(1170,4,colors["rain-night"]),
+                (1170,1,0x2010),(600,1,0x07e0))
+        commands=(f"K {renderer}\nG 2\nF prism.weather-test\n".encode()+BOOT+
+                  b"D 600\nJ 1 0 0\nM prism.scene\n"+TICKS+QUERY)
+        for minute,weather,_ in states:
+            commands+=f"D {minute}\nJ {weather} 0 0\n".encode()+TICKS+b"G ?\n"+TICKS+b"G ?\n"
+        events,samples,cache=collect(core,sd,commands,probes=((2,2),(25,205),(45,205)))
+        require(events,"theme",["prism.scene"])
+        assert len(cache)==2*len(states),(cache,events)
+        for i,(minute,weather,color) in enumerate(states):
+            # Rain/snow particles are intentionally independent. A distant
+            # corner and a shadow pixel (only day) verify actual sky repaint.
+            p=samples[2*i]
+            assert color in p[0],(minute,weather,p)
+            assert (0xf800 if minute<1110 else color) in p[1],(minute,weather,p)
+            assert 0xffff in p[2],(minute,weather,p)
+            assert cache[2*i]["peak"]+16384<=cache[2*i]["limit"],cache[2*i]
+        assert cache[0]["resident"]==cache[2]["resident"]==cache[4]["resident"]==cache[12]["resident"],cache
+        assert cache[6]["resident"]==cache[8]["resident"]==cache[10]["resident"],cache
+        # Missing an inactive weather background must reject the mount.
+        (root/doc["weather_sky"]["snow-night"]).unlink()
+        events,_,_=collect(core,sd,(f"K {renderer}\nG 2\nF prism.weather-test\n".encode()+
+            BOOT+b"D 600\nJ 1 0 0\nM prism.scene\n"+TICKS+QUERY))
+        require(events,"theme",["flux"])
+        print(f"PASS renderer={renderer}: four weather skies, same-minute switch, day/night, fallback, no added sky allocation")
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core",type=Path,required=True)
@@ -263,6 +304,7 @@ if __name__=="__main__":
     smoke_paths(args.core.resolve(),args.firmware.resolve())
     for renderer in (0,1):
         smoke_timeline(args.core.resolve(),args.firmware.resolve(),renderer)
+        smoke_weather_skies(args.core.resolve(),args.firmware.resolve(),renderer)
 
 
 

@@ -192,3 +192,8 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 RGB565 文件，仍可独立配置 sprite 显隐、前景着色和日夜文字。静态背景一次仅驻留一张。
 诊断夹具：`python desktop/make_scene_engine_fixture.py --sd <isolated-sd> --id prism.timeline-test --variant timeline`。
 时间下拉框从当前主题的 timeline 读取时段起点（09 个默认时段有中文名），旧五时段主题仍使用原预设。点击「时间」拖动 0–1439 分钟，实时发送 D 预览，取消恢复原选择；真实时间选项仍可恢复系统时钟。
+
+
+### d.10：四张天气底图
+
+使用 d.10 PrismOS 源码重新构建 `desktop/build_native.py --firmware ../PrismOS --scene-engine`。Scene Studio v0.7 导出 sky.rain.day / sky.rain.night / sky.snow.day / sky.snow.night。沿用 `--scene-minute`、`--scene-weather rain|snow` 和 d.9 时间/天气预览控件。600/1320 分钟分别测试白天/夜晚，天气恢复 clear 即返回正常时间底图。天气背景不占 sprite 槽、不增加第二份底图缓存。native CI 新增 LVGL 和 2D 的天气实际像素切换、未激活天气文件缺失拒绝及缓存检查；Windows/S31 需实测。
