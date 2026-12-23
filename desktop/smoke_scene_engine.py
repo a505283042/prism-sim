@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import tempfile
 from smoke_external_theme import BOOT,TICKS,QUERY,make_sd,click,require
@@ -149,6 +150,54 @@ def smoke_actors(core,firmware,renderer=0):
         assert cache[6]["resident"]==cache[8]["resident"],cache
         print(f"PASS renderer={renderer}: actor independent exit/enter, intermediate alpha, static swap, cache, remount; occlusion and nonaccumulating tint",damages)
 
+def smoke_stream(core,firmware,renderer):
+    """Long clips >3 MiB on disk, two banks only; real output pixel changes,
+    weather eviction, lit expansion, hide/remount and inactive-file checks."""
+    with tempfile.TemporaryDirectory(prefix="prism-stream-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        root,doc=make_fixture(sd,firmware,"prism.stream-test")
+        doc["layers"]=[]
+        colors=((0xf800,0xffe0,0x07e0),(0x001f,0x07ff,0xf81f))
+        for i,(count,weather) in enumerate(((60,7),(120,120))):
+            layer=dict(path=f"layers/ly-stream-{i}.rgb565a8",x=20,y=200,width=160,height=180,
+                       frames=count,fps=10,role="character",periods=31,weather=weather,
+                       when="always",motion="still",travel=0,cycle_ms=0)
+            if i:layer["lit"]=1
+            doc["layers"].append(layer)
+            with (root/layer["path"]).open("wb") as out:
+                for f in range(count):
+                    out.write(struct.pack("<HB",colors[i][f%3],255)*(160*180))
+        doc["lighting"]=[[0,0]]*5
+        (root/"manifest.json").write_text(json.dumps(doc),encoding="utf-8")
+        assert sum((root/l["path"]).stat().st_size for l in doc["layers"])>3*1024*1024
+        commands=(f"K {renderer}\nG 2\nF prism.stream-test\n".encode()+BOOT+
+                  b"D 600\nJ 1 0 1\nM prism.scene\n"+TICKS+QUERY+b"G ?\n"+
+                  TICKS+b"G ?\nJ 3 0 1\n"+TICKS+b"G ?\n"+TICKS+b"G ?\n"+
+                  b"J 1 0 1\n"+TICKS+b"G ?\nH\n"+TICKS+b"G ?\n"+
+                  b"R\n"+TICKS+QUERY+b"G ?\n")
+        events,samples,cache=collect(core,sd,commands,probes=((100,250),))
+        require(events,"theme",["prism.scene","prism.scene"])
+        assert len(cache)==7,(cache,events)
+        bg=(1+renderer)*460*460*2
+        expected1=bg+160*180*2*(3 if renderer else 4)
+        expected2=bg+160*180*2*4
+        assert [c["resident"] for c in cache]==[expected1,expected1,expected2,expected2,expected1,0,expected1],cache
+        assert all(c["peak"]+16384<=c["limit"] for c in cache),cache
+        assert len(set(colors[0]) & samples[0][0])>=2,samples[0]
+        assert len(set(colors[1]) & samples[2][0])>=2,samples[2]
+        # A short inactive resource must still fail preflight, even though
+        # the active scene and its two banks would otherwise fit.
+        bad=Path(td)/"bad";make_sd(bad,firmware)
+        badroot=bad/"aster/themes"/root.name
+        shutil.copytree(root,badroot)
+        with (badroot/doc["layers"][1]["path"]).open("r+b") as out:
+            out.truncate(160*180*3*2)
+        events,_,_=collect(core,bad,(f"K {renderer}\nG 2\nF prism.stream-test\n".encode()+
+            BOOT+b"D 600\nJ 1 0 1\nM prism.scene\n"+TICKS+QUERY))
+        require(events,"theme",["flux"])
+        print(f"PASS renderer={renderer}: streamed 60/120 frames, bank-only cache and inactive length rescue",cache)
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core",type=Path,required=True)
@@ -157,5 +206,8 @@ if __name__=="__main__":
     smoke(args.core.resolve(),args.firmware.resolve())
     smoke_actors(args.core.resolve(),args.firmware.resolve())
     smoke_actors(args.core.resolve(),args.firmware.resolve(),renderer=1)
+    for renderer in (0,1):
+        smoke_stream(args.core.resolve(),args.firmware.resolve(),renderer)
+
 
 

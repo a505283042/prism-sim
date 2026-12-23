@@ -40,7 +40,7 @@ endif()
 if(PRISM_STORYBOOK_POC)
   if(NOT EXISTS "${ASTER_FIRMWARE}/common/theme/prism_theme_scene.c" OR
      NOT EXISTS "${ASTER_FIRMWARE}/common/gfx/prism_2d.c")
-    message(FATAL_ERROR "Scene engine requires the matching P1.4.2d.4 firmware checkout")
+    message(FATAL_ERROR "Scene engine requires the matching P1.4.2d.5 firmware checkout")
   endif()
   list(APPEND PRISM_SHELL_SOURCES "${ASTER_FIRMWARE}/common/theme/prism_theme_scene.c"
     "${ASTER_FIRMWARE}/common/gfx/prism_2d.c")
@@ -94,4 +94,5 @@ aster_configure_distribution(aster-desktop-core)
 if(NOT WIN32)
   target_link_libraries(aster-desktop-core PRIVATE m)
 endif()
+
 

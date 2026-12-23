@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 6cd75133741067dac33a624c02325783a06c05ba
+          ref: c5ef750671d46291d2b99641ef5b99b719de234e
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -97,5 +97,6 @@ jobs:
             prism-sim/build/desktop-artifacts/s31
             prism-sim/build/desktop-artifacts/hifi
           if-no-files-found: warn
+
 
 
