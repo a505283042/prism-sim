@@ -32,6 +32,24 @@ def make_fixture(sd, firmware, theme_id="prism.scene-test", variant="a"):
                     role=role,periods=periods,weather=weather,when=when,motion=motion,
                     travel=travel,cycle_ms=cycle_ms))
         (root/rel).write_bytes(struct.pack("<HB",color,alpha)*(w*h))
+    if variant == "timeline":
+        # 9 chronological intervals, 8 distinct opaque files. 03/05 share
+        # the morning pixels but have independent foreground masks and tint.
+        old=doc.pop("sky")
+        for path in old.values(): (root/path).unlink()
+        colors=(0xfda0,0x04ff,0x07e0,0x07ff,0x07e0,0xf81f,0xf800,0x8410,0x2010)
+        starts=(300,360,450,660,810,990,1050,1110,1170)
+        doc["timeline"]=[]
+        for i,(minute,color) in enumerate(zip(starts,colors)):
+            rel=f"backgrounds/bg-{2 if i==4 else i}.rgb565"
+            if i!=4: (root/rel).write_bytes(struct.pack("<H",color)*(460*460))
+            doc["timeline"].append([minute,rel,0x000000,128 if i==4 else 0,int(i>=7)])
+        layer("shadow",20,200,16,16,0xf800,"ground",periods=127)
+        layer("grass",40,200,16,16,0xffff,"ground",periods=511)
+        doc["layers"][-1]["lit"]=1
+        (root/"manifest.json").write_text(json.dumps(doc,indent=2)+"\n",encoding="utf-8")
+        return root,doc
+
     if variant == "paths":
         # Six-frame synthetic motion; visibly different frame colors. The bird
         # passes behind the fixed A8 mask, scales up, and leaves the screen.
@@ -93,7 +111,7 @@ if __name__=="__main__":
     p.add_argument("--sd",type=Path,required=True,help="isolated profile's shared/sd folder")
     p.add_argument("--firmware",type=Path,required=True)
     p.add_argument("--id",default="prism.scene-test")
-    p.add_argument("--variant",choices=("a","b","actors","paths"),default="a")
+    p.add_argument("--variant",choices=("a","b","actors","paths","timeline"),default="a")
     args=p.parse_args()
     root,_=make_fixture(args.sd.resolve(),args.firmware.resolve(),args.id,args.variant)
     print("Synthetic diagnostics only:",root)

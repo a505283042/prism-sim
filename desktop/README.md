@@ -184,3 +184,10 @@ $sd = Join-Path $state 'fakepod-s31\shared\sd'
 ```
 
 路径有 2–8 组位置/比例/透明度关键帧、锚点；实际图像每帧仍来自源文件，不保存缩放后的副本。仅 native Prism2D 支持；LVGL 对照后端回退。真实 S31、音频并发及功耗尚未验收。
+
+### P1.4.2d.9 可配置场景时间轴
+原生 core 需与 PrismOS d.9 同一版本重新构建。可沿用 `--scene-minute 600`，
+例如 `450`（上午）、`810`（午后）、`660`（正午）、`1170`（夜晚）。
+时间轴读取主题清单，预览分钟只覆盖时钟，不改变系统时间。不同时间段可指向同一个
+RGB565 文件，仍可独立配置 sprite 显隐、前景着色和日夜文字。静态背景一次仅驻留一张。
+诊断夹具：`python desktop/make_scene_engine_fixture.py --sd <isolated-sd> --id prism.timeline-test --variant timeline`。

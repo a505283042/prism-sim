@@ -224,6 +224,32 @@ def smoke_paths(core,firmware):
         print("PASS: signed path, scale, occlusion, dirty replay, source cache and LVGL rescue")
 
 
+def smoke_timeline(core,firmware,renderer):
+    with tempfile.TemporaryDirectory(prefix="prism-timeline-") as td:
+        sd=Path(td)/"sd";make_sd(sd,firmware)
+        root,doc=make_fixture(sd,firmware,"prism.timeline-test","timeline")
+        assert len(list((root/"backgrounds").glob("*.rgb565")))==8
+        assert doc["timeline"][2][1]==doc["timeline"][4][1]
+        # Consecutive cache snapshots isolate each interval before moving on.
+        minutes=(0,300,360,450,660,810,990,1050,1110,1170,1439,450,810,450)
+        colors=(0x2010,0xfda0,0x04ff,0x07e0,0x07ff,0x07e0,0xf81f,0xf800,0x8410,0x2010,0x2010,0x07e0,0x07e0,0x07e0)
+        commands=(f"K {renderer}\nG 2\nF prism.timeline-test\n".encode()+BOOT+
+                  b"D 0\nJ 1 0 0\nM prism.scene\n"+TICKS+QUERY)
+        for minute in minutes:
+            commands+=f"D {minute}\n".encode()+TICKS+b"G ?\n"+TICKS+b"G ?\n"
+        events,samples,cache=collect(core,sd,commands,probes=((2,2),(25,205),(45,205)))
+        require(events,"theme",["prism.scene"])
+        assert len(cache)==2*len(minutes),(cache,events)
+        for i,(minute,color) in enumerate(zip(minutes,colors)):
+            p=samples[2*i]
+            assert p[0]=={color},(minute,p)
+            assert p[1]=={0xf800 if 300<=minute<1110 else color},(minute,p)
+            wanted=0x7bef if minute==810 else 0xffff
+            assert p[2]=={wanted},(minute,p)
+            assert cache[2*i]["peak"]+16384<=cache[2*i]["limit"],cache[2*i]
+        print(f"PASS renderer={renderer}: 9 periods, 8 files, midnight wrap, shared morning/afternoon sky and independent tint")
+
+
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--core",type=Path,required=True)
@@ -235,6 +261,8 @@ if __name__=="__main__":
     for renderer in (0,1):
         smoke_stream(args.core.resolve(),args.firmware.resolve(),renderer)
     smoke_paths(args.core.resolve(),args.firmware.resolve())
+    for renderer in (0,1):
+        smoke_timeline(args.core.resolve(),args.firmware.resolve(),renderer)
 
 
 
