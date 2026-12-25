@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 97ca0a1aa20fd193e96db64456aba4537c895723
+          ref: 0cb0fb172730a7f1675bf5d9065c3877c5dee4ef
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -32,7 +32,7 @@ jobs:
       - name: Build opt-in Fairy native runtime
         working-directory: prism-sim
         run: python desktop/build_native.py --firmware ../PrismOS --fairy
-      - name: Fairy mount and corrupt-resource rollback (synthetic assets)
+      - name: Fairy split-read animation and mount/stream rollback (synthetic assets)
         working-directory: prism-sim
         run: python desktop/smoke_fairy_theme.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - id: sdk
