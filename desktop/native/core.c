@@ -3,6 +3,8 @@
 #include "ui_lvgl.h"
 #if defined(PRISM_FAIRY_EXPERIMENT)
 #include "ui_shell.h"
+#include "prism_fairy_diag.h"
+#include <inttypes.h>
 #endif
 #include <lvgl.h>
 #include <stdio.h>
@@ -14,7 +16,7 @@
 #endif
 void desktop_event(const char *kind, const char *value)
 {
-    char body[512];
+    char body[768];
     int n = snprintf(body, sizeof(body), "%s\t%s", kind, value);
     if (n < 0 || n >= (int)sizeof(body))
         return;
@@ -23,6 +25,28 @@ void desktop_event(const char *kind, const char *value)
     fwrite(body, 1, n, stdout);
     fflush(stdout);
 }
+
+#if defined(PRISM_FAIRY_EXPERIMENT)
+static void fairy_stats(void){
+    prism_fairy_diag_t d;
+    prism_fairy_diag(&d);
+    char b[704];
+    snprintf(b,sizeof(b),
+        "{\"ready\":%d,\"night\":%d,\"playing\":%d,\"pending\":%d,"
+        "\"bytes\":%" PRIu32 ",\"live\":%" PRIu32 ",\"peak\":%" PRIu32 ",\"
+        "allocs\":%" PRIu32 ",\"frees\":%" PRIu32 ",\"
+        "mounts\":%" PRIu32 ",\"unmounts\":%" PRIu32 ",\"errors\":%" PRIu32 ",\"
+        "reads\":%" PRIu32 ",\"read_bytes\":%" PRIu32 ",\"max_read\":%" PRIu32 ",\"
+        "cancels\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
+        "\"state\":[%d,%d],\"frame\":[%d,%d],\"shown_state\":[%d,%d],"
+        "\"shown_frame\":[%d,%d],\"paused\":[%d,%d]}",
+        d.ready,d.night,d.playing,d.pending,d.bytes,d.live,d.peak,d.allocs,d.frees,
+        d.mounts,d.unmounts,d.errors,d.reads,d.read_bytes,d.max_read,d.cancels,
+        d.presented[0],d.presented[1],d.state[0],d.state[1],d.frame[0],d.frame[1],
+        d.shown_state[0],d.shown_state[1],d.shown_frame[0],d.shown_frame[1],d.paused[0],d.paused[1]);
+    desktop_event("fairy_stats",b);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -102,6 +126,10 @@ int main(int argc, char **argv)
         } else if (line[0] == 'F' && line[1] == ' ') {
             /* Development-only diagnostic; never exposed to guest APPs. */
             if (!strcmp(line + 2, "?"))desktop_event("theme",aster_ui_shell_theme_id());
+            else if(!strcmp(line+2,"stats"))fairy_stats();
+            else if(!strcmp(line+2,"day"))desktop_fairy_test_hour(12);
+            else if(!strcmp(line+2,"night"))desktop_fairy_test_hour(23);
+            else if(!strcmp(line+2,"clock-real"))desktop_fairy_test_hour(-1);
             else if(!aster_ui_shell_theme_request_id(line+2))desktop_event("theme_error",line+2);
 #endif
         } else if (line[0] == 'Q')

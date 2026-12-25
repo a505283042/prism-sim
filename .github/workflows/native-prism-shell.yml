@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 0d91bdf35795d5b325b0889aa94963da6582fe7d
+          ref: c7eaec602e308e513c3335921ebbd22163737de3
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -35,6 +35,9 @@ jobs:
       - name: Fairy layered scene and rollback (synthetic assets)
         working-directory: prism-sim
         run: python desktop/smoke_fairy_theme.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Fairy 20-cycle lifecycle and stream accounting
+        working-directory: prism-sim
+        run: python desktop/accept_fairy_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --cycles 20 --report build/desktop-artifacts/fairy/runtime.json
       - id: sdk
         run: |
           python - <<'PY'
@@ -98,4 +101,5 @@ jobs:
           path: |
             prism-sim/build/desktop-artifacts/s31
             prism-sim/build/desktop-artifacts/hifi
+            prism-sim/build/desktop-artifacts/fairy
           if-no-files-found: warn

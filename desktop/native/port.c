@@ -228,6 +228,10 @@ static void sleep_ms(uint32_t ms)
 #endif
 }
 
+#if defined(PRISM_FAIRY_EXPERIMENT)
+static int fairy_test_hour=-1;
+void desktop_fairy_test_hour(int hour){fairy_test_hour=hour;}
+#endif
 static int wall_clock(aster_time_info_t *out)
 {
     time_t v = time(NULL);
@@ -241,6 +245,9 @@ static int wall_clock(aster_time_info_t *out)
     out->month = t->tm_mon + 1;
     out->day = t->tm_mday;
     out->hour = t->tm_hour;
+#if defined(PRISM_FAIRY_EXPERIMENT)
+    if(fairy_test_hour>=0)out->hour=fairy_test_hour;
+#endif
     out->minute = t->tm_min;
     out->second = t->tm_sec;
     out->weekday = t->tm_wday;
@@ -817,3 +824,4 @@ present:
     fwrite(wire, 2, desktop_width * desktop_height, stdout);
     fflush(stdout);
 }
+
