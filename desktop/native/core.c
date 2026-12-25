@@ -1,6 +1,9 @@
 #include "desktop.h"
 #include "launcher.h"
 #include "ui_lvgl.h"
+#if defined(PRISM_FAIRY_EXPERIMENT)
+#include "ui_shell.h"
+#endif
 #include <lvgl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,6 +98,12 @@ int main(int argc, char **argv)
         else if (line[0] == 'N') {
             int d = atoi(line + 1);
             aster_launcher_step_page(d);
+#if defined(PRISM_FAIRY_EXPERIMENT)
+        } else if (line[0] == 'F' && line[1] == ' ') {
+            /* Development-only diagnostic; never exposed to guest APPs. */
+            if (!strcmp(line + 2, "?"))desktop_event("theme",aster_ui_shell_theme_id());
+            else if(!aster_ui_shell_theme_request_id(line+2))desktop_event("theme_error",line+2);
+#endif
         } else if (line[0] == 'Q')
             break;
     }

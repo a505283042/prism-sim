@@ -15,6 +15,7 @@ endif()
 # PrismOS retains aster_launcher_* compatibility symbols in ui_shell.c.
 # Do not compile the legacy-only launcher path against the new FLUX source.
 set(PRISM_SHELL_SOURCES "")
+option(PRISM_ENABLE_FAIRY_EXPERIMENT "Build local Fairy theme" OFF)
 if(EXISTS "${UI}/launcher/ui_shell.c")
   list(APPEND PRISM_SHELL_SOURCES
     "${UI}/launcher/ui_shell.c"
@@ -23,8 +24,17 @@ if(EXISTS "${UI}/launcher/ui_shell.c")
     "${UI}/launcher/ui_shell_state.c"
     "${UI}/launcher/ui_shell_settings.c"
     "${UI}/launcher/theme_probe.c")
+  if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+    if(NOT EXISTS "${UI}/launcher/theme_fairy.c" OR NOT EXISTS "${UI}/launcher/prism_actor_runtime.c")
+      message(FATAL_ERROR "Fairy experiment requires the matching PrismOS source branch")
+    endif()
+    list(APPEND PRISM_SHELL_SOURCES "${UI}/launcher/theme_fairy.c" "${UI}/launcher/prism_actor_runtime.c")
+  endif()
   message(STATUS "Desktop UI: PrismOS public UI Shell")
 else()
+  if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+    message(FATAL_ERROR "Fairy experiment requires PrismOS")
+  endif()
   message(STATUS "Desktop UI: legacy Aster launcher")
 endif()
 include("${ASTER_FIRMWARE}/common/setup/assets.cmake")
@@ -63,6 +73,9 @@ target_compile_definitions(aster-desktop-core PRIVATE
   CONFIG_ASTER_FIRST_BOOT=1
   CONFIG_ASTER_DISPLAY_ROTATION=0 CONFIG_ASTER_SCREENSHOT=1
   LV_CONF_PATH="${UI}/lv_conf.h" LV_LVGL_H_INCLUDE_SIMPLE)
+if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+  target_compile_definitions(aster-desktop-core PRIVATE PRISM_FAIRY_EXPERIMENT=1)
+endif()
 include("${ASTER_FIRMWARE}/common/distribution.cmake")
 aster_configure_distribution(aster-desktop-core)
 if(NOT WIN32)

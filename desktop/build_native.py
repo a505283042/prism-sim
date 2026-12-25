@@ -20,12 +20,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--firmware', help='Explicit PrismOS (or legacy Aster) checkout')
+    parser.add_argument('--fairy', action='store_true', help='Explicitly build local Fairy theme experiment')
     args = parser.parse_args()
     firmware = select_firmware(ROOT, args.firmware)
     if not (firmware / 'systems/zephyr/ui/launcher/flux.c').is_file():
         parser.error('找不到固件 UI 源码：' + str(firmware))
     print('Firmware UI source:', firmware)
     source = ROOT / 'desktop/native'
+    fairy_option = '-DPRISM_ENABLE_FAIRY_EXPERIMENT=' + ('ON' if args.fairy else 'OFF')
     if sys.platform == 'win32':
         build = ROOT / 'build/desktop-windows'
         run = lambda command: subprocess.run(['wsl', '-d', args.wsl, '--', *command], check=True)
@@ -41,6 +43,7 @@ def main():
                 '-DCMAKE_EXE_LINKER_FLAGS=-static',
                 '-DCMAKE_BUILD_TYPE=Release',
                 '-DASTER_FIRMWARE=' + linux_path(firmware),
+                fairy_option,
             ]
         )
         run(['cmake', '--build', linux_path(build), '-j', '8'])
@@ -58,7 +61,7 @@ def main():
         build = ROOT / 'build/desktop-core'
         subprocess.run(
             ['cmake', '-S', str(source), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
-             '-DASTER_FIRMWARE=' + str(firmware)], check=True
+             '-DASTER_FIRMWARE=' + str(firmware), fairy_option], check=True
         )
         subprocess.run(['cmake', '--build', str(build), '-j', '8'], check=True)
     stamp = build_stamp(ROOT)
