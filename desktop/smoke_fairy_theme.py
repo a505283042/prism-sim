@@ -3,7 +3,7 @@ import argparse, struct, shutil, tempfile, subprocess
 from pathlib import Path
 
 def make_asti(path,w,h,cf,c):
-    pixels=struct.pack('<H',c)*(w*h)+(b'\\xff'*(w*h) if cf==4 else b'')
+    pixels=struct.pack('<H',c)*(w*h)+(b'\xff'*(w*h) if cf==4 else b'')
     path.write_bytes(struct.pack('<4sHHHBBI',b'ASTI',1,w,h,cf,0,len(pixels))+pixels)
 def fixture(sd,firmware,broken):
     fonts=sd/'aster/fonts';fonts.mkdir(parents=True)
@@ -22,14 +22,14 @@ def fixture(sd,firmware,broken):
 def smoke(core,firmware,broken):
     with tempfile.TemporaryDirectory(prefix='fairy-shell-') as d:
         sd=Path(d);fixture(sd,firmware,broken)
-        data=b'I 1\\nC\\nR\\n'+b'T 16\\n'*40+b'F ?\\nF fairy\\n'+b'T 16\\n'*80+b'F ?\\nF flux\\n'+b'T 16\\n'*40+b'F ?\\nQ\\n'
+        data=b'I 1\nC\nR\n'+b'T 16\n'*40+b'F ?\nF fairy\n'+b'T 16\n'*80+b'F ?\nF flux\n'+b'T 16\n'*40+b'F ?\nQ\n'
         r=subprocess.run([str(core),'460','460',str(sd)],input=data,capture_output=True,timeout=60)
         assert r.returncode==0,r.stderr.decode(errors='replace')
         offset=0;ids=[];green=0
         while offset<len(r.stdout):
             magic,kind,n=struct.unpack_from('<III',r.stdout,offset);assert magic==0x4d495341;offset+=12
             b=r.stdout[offset:offset+n];assert len(b)==n;offset+=n
-            if kind==2 and b.startswith(b'theme\\t'):ids.append(b.split(b'\\t',1)[1].decode())
+            if kind==2 and b.startswith(b'theme\t'):ids.append(b.split(b'\t',1)[1].decode())
             if kind==1:
                 w,h=struct.unpack_from('<II',b);assert (w,h)==(460,460)
                 if struct.unpack_from('<H',b,8+2*(5*460+5))[0]==0x07e0:green+=1
