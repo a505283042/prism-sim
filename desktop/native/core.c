@@ -33,11 +33,11 @@ static void fairy_stats(void){
     char b[704];
     snprintf(b,sizeof(b),
         "{\"ready\":%d,\"night\":%d,\"playing\":%d,\"pending\":%d,"
-        "\"bytes\":%" PRIu32 ",\"live\":%" PRIu32 ",\"peak\":%" PRIu32 ",\"
-        "allocs\":%" PRIu32 ",\"frees\":%" PRIu32 ",\"
-        "mounts\":%" PRIu32 ",\"unmounts\":%" PRIu32 ",\"errors\":%" PRIu32 ",\"
-        "reads\":%" PRIu32 ",\"read_bytes\":%" PRIu32 ",\"max_read\":%" PRIu32 ",\"
-        "cancels\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
+        "\"bytes\":%" PRIu32 ",\"live\":%" PRIu32 ",\"peak\":%" PRIu32 ","
+        "\"allocs\":%" PRIu32 ",\"frees\":%" PRIu32 ","
+        "\"mounts\":%" PRIu32 ",\"unmounts\":%" PRIu32 ",\"errors\":%" PRIu32 ","
+        "\"reads\":%" PRIu32 ",\"read_bytes\":%" PRIu32 ",\"max_read\":%" PRIu32 ","
+        "\"cancels\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
         "\"state\":[%d,%d],\"frame\":[%d,%d],\"shown_state\":[%d,%d],"
         "\"shown_frame\":[%d,%d],\"paused\":[%d,%d]}",
         d.ready,d.night,d.playing,d.pending,d.bytes,d.live,d.peak,d.allocs,d.frees,
