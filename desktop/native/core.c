@@ -30,18 +30,18 @@ void desktop_event(const char *kind, const char *value)
 static void fairy_stats(void){
     prism_fairy_diag_t d;
     prism_fairy_diag(&d);
-    char b[704];
+    char b[1024];
     snprintf(b,sizeof(b),
         "{\"ready\":%d,\"night\":%d,\"playing\":%d,\"pending\":%d,"
         "\"bytes\":%" PRIu32 ",\"live\":%" PRIu32 ",\"peak\":%" PRIu32 ","
         "\"allocs\":%" PRIu32 ",\"frees\":%" PRIu32 ","
         "\"mounts\":%" PRIu32 ",\"unmounts\":%" PRIu32 ",\"errors\":%" PRIu32 ","
         "\"reads\":%" PRIu32 ",\"read_bytes\":%" PRIu32 ",\"max_read\":%" PRIu32 ","
-        "\"cancels\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
+        "\"cancels\":%" PRIu32 ",\"pack_live\":%" PRIu32 ",\"pack_opens\":%" PRIu32 ",\"pack_closes\":%" PRIu32 ",\"pack_seeks\":%" PRIu32 ",\"legacy_opens\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
         "\"state\":[%d,%d],\"frame\":[%d,%d],\"shown_state\":[%d,%d],"
         "\"shown_frame\":[%d,%d],\"paused\":[%d,%d]}",
         d.ready,d.night,d.playing,d.pending,d.bytes,d.live,d.peak,d.allocs,d.frees,
-        d.mounts,d.unmounts,d.errors,d.reads,d.read_bytes,d.max_read,d.cancels,
+        d.mounts,d.unmounts,d.errors,d.reads,d.read_bytes,d.max_read,d.cancels,d.pack_live,d.pack_opens,d.pack_closes,d.pack_seek.count,d.open.count,
         d.presented[0],d.presented[1],d.state[0],d.state[1],d.frame[0],d.frame[1],
         d.shown_state[0],d.shown_state[1],d.shown_frame[0],d.shown_frame[1],d.paused[0],d.paused[1]);
     desktop_event("fairy_stats",b);

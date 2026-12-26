@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from smoke_fairy_theme import fixture
+from smoke_fairy_theme import fixture, pack_fixture
 
 
 def check(condition, message):
@@ -74,7 +74,8 @@ class Core:
     def unloaded(self):
         d = self.stats()
         check(not d['ready'] and not d['pending'] and d['live'] == 0
-              and d['allocs'] == d['frees'] and d['mounts'] == d['unmounts'],
+              and d['allocs'] == d['frees'] and d['mounts'] == d['unmounts']
+              and not d['pack_live'] and d['pack_opens']==d['pack_closes'],
               f'Unreleased resources: {d}')
         return d
 
@@ -95,7 +96,7 @@ class Core:
             self.p.stdout.close()
 
 
-def accept(core, sd, log, cycles, timeout, report):
+def accept(core, sd, log, cycles, timeout, report, packed=False):
     c = Core(core, sd, log, timeout)
     success = False
     try:
@@ -114,6 +115,8 @@ def accept(core, sd, log, cycles, timeout, report):
         check(day['shown_state'] == [0, 0] and all(a > b for a, b in
               zip(day['presented'], d['presented'])), f'Day animation stalled: {day}')
         check(day['reads'] > 0 and day['read_bytes'] > 0, f'No stream activity: {day}')
+        if packed:
+            check(day['pack_live']==2 and day['pack_seeks']>d['pack_seeks'] and day['legacy_opens']==0, f'PRAP streaming not active: {day}')
         report['day'] = day
         c.send('F night')
         c.tick(125)
@@ -144,6 +147,7 @@ def accept(core, sd, log, cycles, timeout, report):
             d = c.stats()
             check(d['ready'] and bool(d['night']) == (variant == 'night') and d['live'] > 0
                   and d['errors'] == 0, f'Mount cycle {i+1}: {d}')
+            if packed:check(d['pack_live']==2 and d['legacy_opens']==0,f'PRAP mount failed: {d}')
             baseline = live_by_variant.setdefault(variant, d['live'])
             check(d['live'] == baseline, f'Live bytes drift on {variant}: {d}')
             c.send('F flux')
@@ -173,6 +177,7 @@ def main():
     p.add_argument('--core', type=Path, required=True)
     p.add_argument('--firmware', type=Path, required=True)
     p.add_argument('--assets', type=Path, help='Extracted fairy folder (scene.prac at root)')
+    p.add_argument('--packed',action='store_true',help='Pack assets in disposable SD root; verify PRAP lifecycle')
     p.add_argument('--cycles', type=int, default=20)
     p.add_argument('--timeout', type=int, default=300)
     p.add_argument('--report', type=Path, required=True)
@@ -189,7 +194,11 @@ def main():
                 a.report.with_suffix('.log').open('wb') as log:
             sd = Path(tmp)
             fixture(sd, a.firmware.resolve(), 'layout', a.assets.resolve() if a.assets else None)
-            accept(a.core.resolve(), sd, log, a.cycles, a.timeout, report)
+            if a.packed:
+                root=sd/'prism/themes/fairy'
+                if not list(root.rglob('*.prap')):pack_fixture(root,a.firmware.resolve(),'pack')
+            report['packed']=a.packed
+            accept(a.core.resolve(), sd, log, a.cycles, a.timeout, report,a.packed)
         report['result'] = 'PASS'
     except Exception as exc:
         report['error'] = str(exc)

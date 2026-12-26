@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: bd7ecdee3206c46144894b235564f975acb40ce8
+          ref: e9fea75ed2dc63ebe74c0c920fb361ff810317f4
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -38,6 +38,9 @@ jobs:
       - name: Fairy 20-cycle lifecycle and stream accounting
         working-directory: prism-sim
         run: python desktop/accept_fairy_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --cycles 20 --report build/desktop-artifacts/fairy/runtime.json
+      - name: PRAP 20-cycle persistent handle lifecycle
+        working-directory: prism-sim
+        run: python desktop/accept_fairy_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --packed --cycles 20 --report build/desktop-artifacts/fairy/packed-runtime.json
       - id: sdk
         run: |
           python - <<'PY'
