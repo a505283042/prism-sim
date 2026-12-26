@@ -18,6 +18,11 @@ extern void prism_scene_engine_preview_cache(uint32_t *limit, uint32_t *resident
                                           uint32_t *peak, uint32_t *schema);
 #endif
 #include "ui_lvgl.h"
+#if defined(PRISM_FAIRY_EXPERIMENT)
+#include "ui_shell.h"
+#include "prism_fairy_diag.h"
+#include <inttypes.h>
+#endif
 #include <lvgl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +33,7 @@ extern void prism_scene_engine_preview_cache(uint32_t *limit, uint32_t *resident
 #endif
 void desktop_event(const char *kind, const char *value)
 {
-    char body[512];
+    char body[768];
     int n = snprintf(body, sizeof(body), "%s\t%s", kind, value);
     if (n < 0 || n >= (int)sizeof(body))
         return;
@@ -37,6 +42,28 @@ void desktop_event(const char *kind, const char *value)
     fwrite(body, 1, n, stdout);
     fflush(stdout);
 }
+
+#if defined(PRISM_FAIRY_EXPERIMENT)
+static void fairy_stats(void){
+    prism_fairy_diag_t d;
+    prism_fairy_diag(&d);
+    char b[1024];
+    snprintf(b,sizeof(b),
+        "{\"ready\":%d,\"night\":%d,\"playing\":%d,\"pending\":%d,"
+        "\"bytes\":%" PRIu32 ",\"live\":%" PRIu32 ",\"peak\":%" PRIu32 ","
+        "\"allocs\":%" PRIu32 ",\"frees\":%" PRIu32 ","
+        "\"mounts\":%" PRIu32 ",\"unmounts\":%" PRIu32 ",\"errors\":%" PRIu32 ","
+        "\"reads\":%" PRIu32 ",\"read_bytes\":%" PRIu32 ",\"max_read\":%" PRIu32 ","
+        "\"cancels\":%" PRIu32 ",\"pack_live\":%" PRIu32 ",\"pack_opens\":%" PRIu32 ",\"pack_closes\":%" PRIu32 ",\"pack_seeks\":%" PRIu32 ",\"legacy_opens\":%" PRIu32 ",\"presented\":[%" PRIu32 ",%" PRIu32 "],"
+        "\"state\":[%d,%d],\"frame\":[%d,%d],\"shown_state\":[%d,%d],"
+        "\"shown_frame\":[%d,%d],\"paused\":[%d,%d]}",
+        d.ready,d.night,d.playing,d.pending,d.bytes,d.live,d.peak,d.allocs,d.frees,
+        d.mounts,d.unmounts,d.errors,d.reads,d.read_bytes,d.max_read,d.cancels,d.pack_live,d.pack_opens,d.pack_closes,d.pack_seek.count,d.open.count,
+        d.presented[0],d.presented[1],d.state[0],d.state[1],d.frame[0],d.frame[1],
+        d.shown_state[0],d.shown_state[1],d.shown_frame[0],d.shown_frame[1],d.paused[0],d.paused[1]);
+    desktop_event("fairy_stats",b);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -51,7 +78,7 @@ int main(int argc, char **argv)
 #endif
     desktop_init(w, h, argv[3]);
     char line[4096];
-#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
     bool foreground = false;
 #endif
     while (fgets(line, sizeof(line), stdin)) {
@@ -92,15 +119,30 @@ int main(int argc, char **argv)
             if (valid)
                 desktop_catalog_add(fields[0], fields[1], fields[2], fields[3], fields[4]);
         } else if (line[0] == 'R') {
-#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
             foreground = false;
 #endif
             desktop_home();
         } else if (line[0] == 'H') {
-#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
             foreground = true;
 #endif
             desktop_app();
+#ifdef PRISM_FAIRY_EXPERIMENT
+        } else if (!strncmp(line, "FA ", 3)
+#ifndef CONFIG_PRISM_STORYBOOK_POC
+                   || !strncmp(line, "F ", 2)
+#endif
+                   ) {
+            const char *id = line + (line[1] == 'A' ? 3 : 2);
+            if (!strcmp(id, "?")) desktop_event("theme", aster_ui_shell_theme_id());
+            else if (!strcmp(id, "stats")) fairy_stats();
+            else if (!strcmp(id, "day")) desktop_fairy_test_hour(12);
+            else if (!strcmp(id, "night")) desktop_fairy_test_hour(23);
+            else if (!strcmp(id, "clock-real")) desktop_fairy_test_hour(-1);
+            else if (foreground || (strcmp(id, "fairy") && strcmp(id, "flux")) ||
+                     !aster_ui_shell_theme_request_id(id)) desktop_event("theme_error", id);
+#endif
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
 #ifdef CONFIG_PRISM_STORYBOOK_POC
         } else if (strncmp(line, "F ", 2) == 0) {
@@ -178,6 +220,9 @@ int main(int argc, char **argv)
             if (strcmp(id, "?") == 0)
                 desktop_event("theme", aster_ui_shell_theme_id());
             else if (!foreground && (strcmp(id, "flux") == 0
+#ifdef PRISM_FAIRY_EXPERIMENT
+                                    || strcmp(id, "fairy") == 0
+#endif
 #ifdef CONFIG_PRISM_STORYBOOK_POC
                                     || strcmp(id, "prism.scene") == 0
 #else
@@ -209,6 +254,7 @@ int main(int argc, char **argv)
         else if (line[0] == 'N') {
             int d = atoi(line + 1);
             aster_launcher_step_page(d);
+
         } else if (line[0] == 'Q')
             break;
     }

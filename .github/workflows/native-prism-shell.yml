@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 3259a9dfc9698dbc5b317fd6409d4094af101bb1
+          ref: d5a2104f61ed35490ece9d7895348cfbdd0c56e3
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -26,13 +26,25 @@ jobs:
           python -m unittest discover -s desktop -p test_scene_time_options.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
-        run: python desktop/build_native.py --firmware ../PrismOS --scene-engine
+        run: python desktop/build_native.py --firmware ../PrismOS --scene-engine --fairy
       - name: Verify native shell 460x460 lifecycle
         working-directory: prism-sim
         run: python desktop/smoke_native_shell.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - name: Verify unified scene engine data roots, native pixels, cache and rescue
         working-directory: prism-sim
         run: python desktop/smoke_scene_engine.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Verify direct cross-adapter lifecycle
+        working-directory: prism-sim
+        run: python desktop/smoke_unified_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Fairy layered scene and rollback (synthetic assets)
+        working-directory: prism-sim
+        run: python desktop/smoke_fairy_theme.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Fairy 20-cycle lifecycle and stream accounting
+        working-directory: prism-sim
+        run: python desktop/accept_fairy_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --cycles 20 --report build/desktop-artifacts/fairy/runtime.json
+      - name: PRAP 20-cycle persistent handle lifecycle
+        working-directory: prism-sim
+        run: python desktop/accept_fairy_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --packed --cycles 20 --report build/desktop-artifacts/fairy/packed-runtime.json
       - id: sdk
         run: |
           python - <<'PY'
@@ -97,6 +109,7 @@ jobs:
           path: |
             prism-sim/build/desktop-artifacts/s31
             prism-sim/build/desktop-artifacts/hifi
+            prism-sim/build/desktop-artifacts/fairy
           if-no-files-found: warn
 
 

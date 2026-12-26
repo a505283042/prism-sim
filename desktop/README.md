@@ -197,3 +197,7 @@ RGB565 文件，仍可独立配置 sprite 显隐、前景着色和日夜文字�
 ### d.10：四张天气底图
 
 使用 d.10 PrismOS 源码重新构建 `desktop/build_native.py --firmware ../PrismOS --scene-engine`。Scene Studio v0.7 导出 sky.rain.day / sky.rain.night / sky.snow.day / sky.snow.night。沿用 `--scene-minute`、`--scene-weather rain|snow` 和 d.9 时间/天气预览控件。600/1320 分钟分别测试白天/夜晚，天气恢复 clear 即返回正常时间底图。天气背景不占 sprite 槽、不增加第二份底图缓存。native CI 新增 LVGL 和 2D 的天气实际像素切换、未激活天气文件缺失拒绝及缓存检查；Windows/S31 需实测。
+
+## P1.4.2d.11 统一运行基线
+
+`py -3.13 desktop/build_native.py --firmware ../PrismOS --scene-engine --fairy --wsl Ubuntu` 同一 native core 同时编译 scene schema 2 和原 Fairy 实验。`F prism.<id>` 选择 schema 2 数据根，`M prism.scene` 进入，`M fairy` 切换旧 Fairy；`FA stats` / `FA day` / `FA night` 查询和控制 Fairy，单 Fairy 构建仍兼容原 F 命令。Probe 不再编译。原私有 SD 资源不需覆盖。`desktop/smoke_unified_runtime.py` 验证直接切换、缓存独占与回收；native PASS 不是 S31 实机性能证据。

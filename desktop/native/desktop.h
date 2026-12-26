@@ -8,6 +8,9 @@ extern uint16_t *desktop_pixels;
 void desktop_init(unsigned w,unsigned h,const char *sd);
 void desktop_touch(int action,int x,int y,int slot);
 void desktop_frame(void);
+#if defined(PRISM_FAIRY_EXPERIMENT)
+void desktop_fairy_test_hour(int hour);
+#endif
 int desktop_audio_ui(const int16_t *pcm,size_t frames,unsigned gain,unsigned priority);
 void desktop_audio_stop_ui(void);
 void desktop_audio_command(const char *line);
@@ -21,3 +24,4 @@ void desktop_app_pixels(const uint8_t *data,size_t size);
 void desktop_event(const char *kind,const char *value);
 void desktop_catalog_clear(void);
 void desktop_catalog_add(const char *id,const char *name,const char *description,const char *version,const char *category);
+

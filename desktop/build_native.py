@@ -23,6 +23,7 @@ def main():
     parser.add_argument('--external-theme-poc', action='store_true', help='Enable local development-only external desktop layout')
     parser.add_argument('--scene-engine', '--storybook-poc', dest='storybook_poc', action='store_true',
                         help='Enable the desktop-only unified scene engine (schema 2)')
+    parser.add_argument('--fairy', action='store_true', help='Explicitly build local Fairy theme experiment')
     args = parser.parse_args()
     poc = '-DPRISM_EXTERNAL_THEME_POC=' + ('ON' if args.external_theme_poc or args.storybook_poc else 'OFF')
     story = '-DPRISM_STORYBOOK_POC=' + ('ON' if args.storybook_poc else 'OFF')
@@ -31,6 +32,7 @@ def main():
         parser.error('找不到固件 UI 源码：' + str(firmware))
     print('Firmware UI source:', firmware)
     source = ROOT / 'desktop/native'
+    fairy_option = '-DPRISM_ENABLE_FAIRY_EXPERIMENT=' + ('ON' if args.fairy else 'OFF')
     if sys.platform == 'win32':
         build = ROOT / 'build/desktop-windows'
         run = lambda command: subprocess.run(['wsl', '-d', args.wsl, '--', *command], check=True)
@@ -48,6 +50,7 @@ def main():
                 '-DASTER_FIRMWARE=' + linux_path(firmware),
                 poc,
                 story,
+                fairy_option,
             ]
         )
         run(['cmake', '--build', linux_path(build), '-j', '8'])
@@ -65,7 +68,7 @@ def main():
         build = ROOT / 'build/desktop-core'
         subprocess.run(
             ['cmake', '-S', str(source), '-B', str(build), '-DCMAKE_BUILD_TYPE=Release',
-             '-DASTER_FIRMWARE=' + str(firmware), poc, story], check=True
+             '-DASTER_FIRMWARE=' + str(firmware), poc, story, fairy_option], check=True
         )
         subprocess.run(['cmake', '--build', str(build), '-j', '8'], check=True)
     stamp = build_stamp(ROOT)

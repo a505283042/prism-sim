@@ -17,16 +17,25 @@ endif()
 # PrismOS retains aster_launcher_* compatibility symbols in ui_shell.c.
 # Do not compile the legacy-only launcher path against the new FLUX source.
 set(PRISM_SHELL_SOURCES "")
+option(PRISM_ENABLE_FAIRY_EXPERIMENT "Build local Fairy theme" OFF)
 if(EXISTS "${UI}/launcher/ui_shell.c")
   list(APPEND PRISM_SHELL_SOURCES
     "${UI}/launcher/ui_shell.c"
     "${UI}/launcher/ui_shell_lifecycle.c"
     "${UI}/launcher/ui_shell_input.c"
     "${UI}/launcher/ui_shell_state.c"
-    "${UI}/launcher/ui_shell_settings.c"
-    "${UI}/launcher/theme_probe.c")
+    "${UI}/launcher/ui_shell_settings.c")
+  if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+    if(NOT EXISTS "${UI}/launcher/theme_fairy.c" OR NOT EXISTS "${UI}/launcher/prism_actor_runtime.c")
+      message(FATAL_ERROR "Fairy experiment requires the matching PrismOS source branch")
+    endif()
+    list(APPEND PRISM_SHELL_SOURCES "${UI}/launcher/theme_fairy.c" "${UI}/launcher/prism_actor_runtime.c" "${UI}/launcher/prism_scene_resource.c" "${UI}/launcher/prism_scene_view.c")
+  endif()
   message(STATUS "Desktop UI: PrismOS public UI Shell")
 else()
+  if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+    message(FATAL_ERROR "Fairy experiment requires PrismOS")
+  endif()
   message(STATUS "Desktop UI: legacy Aster launcher")
 endif()
 if(PRISM_EXTERNAL_THEME_POC)
@@ -88,6 +97,9 @@ endif()
 if(PRISM_STORYBOOK_POC)
   target_compile_definitions(aster-desktop-core PRIVATE CONFIG_PRISM_STORYBOOK_POC=1)
   target_include_directories(aster-desktop-core PRIVATE "${ASTER_FIRMWARE}/common/gfx")
+endif()
+if(PRISM_ENABLE_FAIRY_EXPERIMENT)
+  target_compile_definitions(aster-desktop-core PRIVATE PRISM_FAIRY_EXPERIMENT=1)
 endif()
 include("${ASTER_FIRMWARE}/common/distribution.cmake")
 aster_configure_distribution(aster-desktop-core)
