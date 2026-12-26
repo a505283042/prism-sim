@@ -23,7 +23,7 @@ if(EXISTS "${UI}/launcher/ui_shell.c")
     "${UI}/launcher/ui_shell_input.c"
     "${UI}/launcher/ui_shell_state.c"
     "${UI}/launcher/ui_shell_settings.c"
-    "${UI}/launcher/theme_probe.c")
+)
   if(PRISM_ENABLE_FAIRY_EXPERIMENT)
     if(NOT EXISTS "${UI}/launcher/theme_fairy.c" OR NOT EXISTS "${UI}/launcher/prism_actor_runtime.c")
       message(FATAL_ERROR "Fairy experiment requires the matching PrismOS source branch")
