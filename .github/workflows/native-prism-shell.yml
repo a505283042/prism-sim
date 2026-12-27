@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: d8442b5593e797ecec15678fe4c3f0125ea49125
+          ref: e410cd255ab5ffe3d4509ac5df77d78eeba90ca6
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -126,6 +126,9 @@ jobs:
       - name: Full action library, QoS and behavior smoke
         working-directory: prism-sim
         run: python desktop/smoke_scene_action_library.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: PAD2 behavior worker and event conditions
+        working-directory: prism-sim
+        run: python desktop/smoke_scene_behavior_engine.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
