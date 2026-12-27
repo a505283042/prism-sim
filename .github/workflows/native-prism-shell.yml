@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 86654c45156d4dd7e4aca2649f70509f01f9cdfd
+          ref: 919b01fed72b8b71f1bc9068233820627dac7689
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -30,6 +30,7 @@ jobs:
           python -m pip install Pillow
           python -m unittest discover -s tests -p test_fairy_migration.py -v
           python -m unittest discover -s tests -p test_fairy_streaming_library.py -v
+          python -m unittest discover -s tests -p test_fairy_action_library.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
         run: python desktop/build_native.py --firmware ../PrismOS --scene-engine --fairy
@@ -120,6 +121,9 @@ jobs:
       - name: Dynamic actor library lifecycle and rollback
         working-directory: prism-sim
         run: python desktop/smoke_scene_actor_library.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: Full action library, QoS and behavior smoke
+        working-directory: prism-sim
+        run: python desktop/smoke_scene_action_library.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - uses: actions/upload-artifact@v4
         if: always()
         with:
