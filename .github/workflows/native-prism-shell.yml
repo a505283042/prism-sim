@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: d0e862a4481f162a453eeff18928d7330b676579
+          ref: cc5f440d993f7db64dfd34e866b326b517e12644
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -31,6 +31,7 @@ jobs:
           python -m unittest discover -s tests -p test_fairy_migration.py -v
           python -m unittest discover -s tests -p test_fairy_streaming_library.py -v
           python -m unittest discover -s tests -p test_fairy_action_library.py -v
+          python -m unittest discover -s tests -p test_fairy_stable_runtime.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
         run: python desktop/build_native.py --firmware ../PrismOS --scene-engine --fairy
