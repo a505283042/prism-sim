@@ -1,5 +1,9 @@
 /* Desktop adapters for the same public ports used by IDF and Zephyr. */
 #include "desktop.h"
+#ifdef PRISM_SCENE_HOST_BACKEND
+#include "scene_host_port.h"
+#include "ui_shell.h"
+#endif
 #include "aster_device.h"
 #include "aster_os.h"
 #include "aster_services.h"
@@ -27,7 +31,11 @@
 #include <unistd.h>
 #endif
 unsigned desktop_width, desktop_height;
+#ifdef PRISM_SCENE_HOST_BACKEND
+_Atomic uint64_t desktop_ms;
+#else
 uint64_t desktop_ms;
+#endif
 uint16_t *desktop_pixels;
 static char sd_root[4096];
 static lv_display_t *display;
@@ -77,12 +85,20 @@ static const char *mapped(const char *path, char *out, size_t n)
         return NULL;
     if (snprintf(out, n, "%s%s", sd_root, path + 4) >= (int)n)
         return NULL;
-#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_SCENE_HOST_BACKEND)
     /* The user-chosen virtual SD root is trusted; refuse symlink/reparse
      * descendants for development layouts and Storybook scene resources.
      * The root is trusted and must not be modified concurrently; this is
      * not a general production package sandbox or TOCTOU guarantee. */
-    if (!strcmp(path, PRISM_LAYOUT_FILE)
+    if (
+#ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
+        !strcmp(path, PRISM_LAYOUT_FILE)
+#else
+        false
+#endif
+#ifdef PRISM_SCENE_HOST_BACKEND
+        || !strncmp(path,"/SD:/aster/themes/prism.fairy/",sizeof("/SD:/aster/themes/prism.fairy/")-1)
+#endif
 #ifdef CONFIG_PRISM_STORYBOOK_POC
         || !strncmp(path, "/SD:/aster/themes/prism.storybook/",
                     sizeof("/SD:/aster/themes/prism.storybook/") - 1)
@@ -307,7 +323,12 @@ const aster_os_ops_t aster_os_backend = {.size = sizeof(aster_os_ops_t),
                                          .stat = stat_path,
                                          .dir_open = dir_open,
                                          .dir_read = dir_read,
-                                         .dir_close = dir_close};
+                                         .dir_close = dir_close
+#ifdef PRISM_SCENE_HOST_BACKEND
+                                         ,.task_start=scene_host_task_start,
+                                         .task_join=scene_host_task_join
+#endif
+                                         };
 
 static bool mounted(void)
 {
@@ -405,6 +426,15 @@ static void registry_callback(void (*cb)(void))
 
 static void files_lock(void)
 {
+#ifdef PRISM_SCENE_HOST_BACKEND
+    scene_host_files_lock();
+#endif
+}
+static void files_unlock(void)
+{
+#ifdef PRISM_SCENE_HOST_BACKEND
+    scene_host_files_unlock();
+#endif
 }
 
 static int uninstall(const char *id)
@@ -449,7 +479,7 @@ const aster_services_ops_t aster_services_backend = {.size = sizeof(aster_servic
                                                      .app_uninstall = uninstall,
                                                      .registry_callback = registry_callback,
                                                      .files_lock = files_lock,
-                                                     .files_unlock = files_lock,
+                                                     .files_unlock = files_unlock,
                                                      .storage_mounted = mounted,
                                                      .app_code_dir = code_dir,
                                                      .kv_get = kv_get,
@@ -805,6 +835,9 @@ void desktop_app_pixels(const uint8_t *data, size_t size)
 void desktop_frame(void)
 {
     if (app_active) {
+#ifdef PRISM_SCENE_HOST_BACKEND
+        aster_ui_shell_reap_preparations();
+#endif
         aster_touch_evt_t e;
         while (input_poll(&e, 1) > 0) {
             if (aster_launcher_power_touch(e.contact_mask != 0))

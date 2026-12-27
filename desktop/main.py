@@ -297,7 +297,7 @@ class Window(QMainWindow):
         self.bootstrap = None
         self.installing_bootstrap = False
         self.startup_app = getattr(args, 'app', None)
-        self.debug_mode = bool(self.startup_app or getattr(args, 'theme_poc', False) or getattr(args, 'storybook', False))
+        self.debug_mode = bool(self.startup_app or getattr(args, 'theme_poc', False) or getattr(args, 'storybook', False) or getattr(args, 'scene_runtime', False))
         self.import_busy = False
         self.import_serial = 0
         self.import_request = None
@@ -410,6 +410,35 @@ class Window(QMainWindow):
             toolbar.addWidget(self.button('角色', lambda: self.native_command('V ?')))
             toolbar.addWidget(self.button('主题缓存', self.show_scene_cache))
             toolbar.addWidget(self.button('重绘统计', self.show_scene_damage))
+        if getattr(args, 'scene_runtime', False):
+            self.scene_time = QComboBox()
+            manifest = self.sd() / 'aster/themes/prism.fairy/manifest.json'
+            for title, minute in preview_times(manifest):
+                self.scene_time.addItem(title, minute)
+            initial = getattr(args, 'scene_minute', -1)
+            index = self.scene_time.findData(initial)
+            if index < 0:
+                self.scene_time.addItem(f'{initial // 60:02}:{initial % 60:02}', initial)
+                index = self.scene_time.count() - 1
+            self.scene_time.setCurrentIndex(index)
+            self.scene_time.currentIndexChanged.connect(
+                lambda _: self.native_command(f'D {self.scene_time.currentData()}'))
+            toolbar.addWidget(self.scene_time)
+            toolbar.addWidget(self.button('时间', self.scene_time_dialog))
+            toolbar.addWidget(self.button('搭档', lambda: self.native_command('V ?')))
+            self.runtime_pressure = QComboBox()
+            for title, value in [('模拟音频：关闭', -1), ('PCM 充足', 100),
+                                 ('PCM 保护', 65), ('PCM 预警', 40), ('PCM 临界', 10)]:
+                self.runtime_pressure.addItem(title, value)
+            self.runtime_pressure.currentIndexChanged.connect(self.sync_runtime_pressure)
+            toolbar.addWidget(self.runtime_pressure)
+            self.runtime_delay = QComboBox()
+            for ms in (0, 2, 5, 20, 50, 100):
+                self.runtime_delay.addItem(f'SD +{ms}ms', ms)
+            self.runtime_delay.currentIndexChanged.connect(
+                lambda _: self.native_command(f'SR delay {self.runtime_delay.currentData()}'))
+            toolbar.addWidget(self.runtime_delay)
+            toolbar.addWidget(self.button('场景诊断', self.show_runtime_stats))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -748,6 +777,11 @@ class Window(QMainWindow):
         self.sync_scene_state()
         if self.active:
             self.native_command('H')
+        elif getattr(self.args, 'scene_runtime', False) and (width, height) == (460, 460):
+            self.native_command(f'D {self.scene_time.currentData()}')
+            self.sync_runtime_pressure()
+            self.native_command(f'SR delay {self.runtime_delay.currentData()}')
+            self.native_command('M prism.scene')
         elif getattr(self.args, 'storybook', False) and (width, height) == (460, 460):
             self.native_command(f'D {self.scene_time.currentData()}')
             self.native_command('M prism.scene')
@@ -873,7 +907,7 @@ class Window(QMainWindow):
                     self.log('外部主题实验请求：' + value)
                 elif action == 'scene_actors':
                     QTimer.singleShot(0, lambda v=value: self.choose_scene_actor(v))
-                elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor', 'scene_renderer', 'scene_damage'):
+                elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor', 'scene_renderer', 'scene_damage', 'scene_runtime', 'scene_runtime_stats', 'scene_time'):
                     self.log(f'{action}: {value}')
                 elif action == 'setup':
                     QTimer.singleShot(0, self.begin_setup)
@@ -1184,7 +1218,26 @@ class Window(QMainWindow):
         self.logs.setVisible(True)
         self.native_command('G ?')
 
+    def sync_runtime_pressure(self, *_):
+        if getattr(self.args, 'scene_runtime', False):
+            pcm = self.runtime_pressure.currentData()
+            self.native_command(f'SR pressure {pcm} {100 if pcm >= 0 else -1}')
+
+    def show_runtime_stats(self):
+        self.logs.setVisible(True)
+        self.native_command('SR ?')
+
     def sync_scene_state(self, *_):
+        if getattr(self.args, 'scene_runtime', False):
+            if not self.core or self.core.state() != QProcess.ProcessState.Running or self.native_size != (460,460):
+                return
+            player = self.system_media.player
+            playing = int(getattr(self.args, 'scene_playing', False) or
+                          (player is not None and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState))
+            if self.scene_last != playing:
+                self.scene_last = playing
+                self.native_command(f'SR playing {playing}')
+            return
         if (self.scene_weather is None or not self.core or
                 self.core.state() != QProcess.ProcessState.Running or self.native_size != (460, 460)):
             return
@@ -1576,6 +1629,7 @@ def parse_args(argv=None):
     parser.add_argument('--wsl', default='Ubuntu-22.04')
     parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--theme-poc', action='store_true', help='Request external desktop layout from virtual SD (requires POC native build)')
+    parser.add_argument('--scene-runtime', action='store_true', help='Use the exact asynchronous S31 backend on the desktop')
     parser.add_argument('--storybook', action='store_true', help='Select prism.storybook through the common scene engine')
     parser.add_argument('--scene-theme', help='Select a schema-2 scene ID (prism.<name>) from virtual SD')
     parser.add_argument('--scene-minute', type=int, default=-1, help='Storyboard local minute 0–1439, or -1 for real time')
@@ -1612,13 +1666,13 @@ def parse_args(argv=None):
     for dimension in (args.width, args.height):
         if dimension is not None and not 240 <= dimension <= 1280:
             parser.error('尺寸范围为 240..1280')
-    if (args.theme_poc or args.storybook) and (args.profile != 'fakepod-s31' or args.width not in (None, 460) or args.height not in (None, 460)):
+    if (args.theme_poc or args.storybook or args.scene_runtime) and (args.profile != 'fakepod-s31' or args.width not in (None, 460) or args.height not in (None, 460)):
         parser.error('external theme preview requires the FakePod S31 460x460 profile')
-    if args.theme_poc and args.storybook:
+    if sum(bool(v) for v in (args.theme_poc,args.storybook,args.scene_runtime)) > 1:
         parser.error('select only one external theme')
-    if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not args.storybook):
+    if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not (args.storybook or args.scene_runtime)):
         parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
-    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or args.scene_playing or args.scene_cache_mib is not None or args.scene_renderer != 'lvgl'):
+    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or (args.scene_playing and not args.scene_runtime) or args.scene_cache_mib is not None or args.scene_renderer != 'lvgl'):
         parser.error('scene preview flags require --storybook')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')

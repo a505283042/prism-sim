@@ -1,5 +1,11 @@
 #include "desktop.h"
 #include "launcher.h"
+#ifdef PRISM_SCENE_HOST_BACKEND
+#include "ui_shell.h"
+#include "prism_scene_host.h"
+#include "scene_host_port.h"
+#include "aster_audio_qos.h"
+#endif
 #ifdef CONFIG_PRISM_EXTERNAL_THEME_POC
 #include "ui_shell.h"
 #include "prism_theme_layout.h"
@@ -78,7 +84,7 @@ int main(int argc, char **argv)
 #endif
     desktop_init(w, h, argv[3]);
     char line[4096];
-#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT) || defined(PRISM_SCENE_HOST_BACKEND)
     bool foreground = false;
 #endif
     while (fgets(line, sizeof(line), stdin)) {
@@ -119,12 +125,12 @@ int main(int argc, char **argv)
             if (valid)
                 desktop_catalog_add(fields[0], fields[1], fields[2], fields[3], fields[4]);
         } else if (line[0] == 'R') {
-#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT) || defined(PRISM_SCENE_HOST_BACKEND)
             foreground = false;
 #endif
             desktop_home();
         } else if (line[0] == 'H') {
-#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT)
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_FAIRY_EXPERIMENT) || defined(PRISM_SCENE_HOST_BACKEND)
             foreground = true;
 #endif
             desktop_app();
@@ -215,6 +221,46 @@ int main(int argc, char **argv)
             else
                 desktop_event("scene_time", "rejected");
 #endif
+#endif
+#ifdef PRISM_SCENE_HOST_BACKEND
+        } else if (!strncmp(line,"SR ",3)) {
+            int a,b; char extra;
+            if (!strcmp(line+3,"?")) {
+                prism_scene_host_stats_t d; aster_audio_qos_snapshot_t q; char stats[320];
+                prism_scene_host_stats(&d); aster_audio_qos_snapshot(&q);
+                snprintf(stats,sizeof(stats),"ready=%u worker=%u phase=%u live=%u peak=%u frames=%u period=%u person=%u pet=%u person_active=%u pet_active=%u pending=%u rollback=%u qos=%u pcm=%u defer=%u waits=%u",
+                    (unsigned)d.ready,(unsigned)d.worker,(unsigned)d.phase,(unsigned)d.live,
+                    (unsigned)d.peak,(unsigned)d.frames,(unsigned)d.period,(unsigned)d.counts[0],
+                    (unsigned)d.counts[1],(unsigned)d.active[0],(unsigned)d.active[1],(unsigned)d.pending,
+                    (unsigned)d.rollback,(unsigned)q.mode,(unsigned)q.percent,(unsigned)q.anim_defers,(unsigned)q.load_waits);
+                desktop_event("scene_runtime_stats",stats);
+            } else {
+                bool ok=false;
+                if (sscanf(line+3,"pressure %d %d %c",&a,&b,&extra)==2)
+                    ok=scene_host_watermarks(a,b);
+                else if (sscanf(line+3,"delay %d %c",&a,&extra)==1)
+                    ok=scene_host_delay(a);
+                else if (sscanf(line+3,"playing %d %c",&a,&extra)==1)
+                    ok=prism_scene_host_playing(a);
+                desktop_event("scene_runtime",ok?"accepted":"rejected");
+            }
+        } else if (!strncmp(line,"D ",2)) {
+            int minute; char extra;
+            desktop_event("scene_time",sscanf(line+2,"%d %c",&minute,&extra)==1 &&
+                prism_scene_host_minute(minute)?"accepted":"rejected");
+        } else if (!strncmp(line,"V ",2)) {
+            if (!strcmp(line+2,"?")) {
+                prism_scene_host_stats_t d; char stats[160]; prism_scene_host_stats(&d);
+                snprintf(stats,sizeof(stats),"person=%u pet=%u person_active=%u pet_active=%u",
+                    (unsigned)d.counts[0],(unsigned)d.counts[1],(unsigned)d.active[0],(unsigned)d.active[1]);
+                desktop_event("scene_actors",stats);
+            } else {
+                unsigned slot,variant; char extra;
+                desktop_event("scene_actor",!foreground && sscanf(line+2,"%u %u %c",&slot,&variant,&extra)==2 &&
+                    prism_scene_host_actor(slot,variant)?"accepted":"rejected");
+            }
+#endif
+#if defined(CONFIG_PRISM_EXTERNAL_THEME_POC) || defined(PRISM_SCENE_HOST_BACKEND)
         } else if (strncmp(line, "M ", 2) == 0) {
             const char *id = line + 2;
             if (strcmp(id, "?") == 0)
@@ -223,9 +269,9 @@ int main(int argc, char **argv)
 #ifdef PRISM_FAIRY_EXPERIMENT
                                     || strcmp(id, "fairy") == 0
 #endif
-#ifdef CONFIG_PRISM_STORYBOOK_POC
+#if defined(CONFIG_PRISM_STORYBOOK_POC) || defined(PRISM_SCENE_HOST_BACKEND)
                                     || strcmp(id, "prism.scene") == 0
-#else
+#elif defined(CONFIG_PRISM_EXTERNAL_THEME_POC)
                                     || strcmp(id, PRISM_LAYOUT_THEME_ID) == 0
 #endif
                                     ) &&
@@ -258,6 +304,10 @@ int main(int argc, char **argv)
         } else if (line[0] == 'Q')
             break;
     }
+#ifdef PRISM_SCENE_HOST_BACKEND
+    aster_launcher_hide();
+    prism_scene_host_shutdown();
+#endif
     return 0;
 }
 

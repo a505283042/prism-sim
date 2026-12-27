@@ -5,6 +5,10 @@ set(_firmware_default "${CMAKE_CURRENT_LIST_DIR}/../../../PrismOS")
 set(ASTER_FIRMWARE "${_firmware_default}" CACHE PATH "Explicit firmware checkout (PrismOS by default)")
 option(PRISM_EXTERNAL_THEME_POC "Enable development-only external desktop layout" OFF)
 option(PRISM_STORYBOOK_POC "Enable desktop-only Storybook scene" OFF)
+option(PRISM_SCENE_RUNTIME "Build exact S31 async scene adapter on desktop" OFF)
+if(PRISM_SCENE_RUNTIME AND (PRISM_STORYBOOK_POC OR PRISM_EXTERNAL_THEME_POC))
+  message(FATAL_ERROR "Choose the unified async backend or the native reference backend, not both")
+endif()
 if(PRISM_STORYBOOK_POC AND NOT PRISM_EXTERNAL_THEME_POC)
   message(FATAL_ERROR "Storybook requires PRISM_EXTERNAL_THEME_POC")
 endif()
@@ -54,6 +58,23 @@ if(PRISM_STORYBOOK_POC)
   list(APPEND PRISM_SHELL_SOURCES "${ASTER_FIRMWARE}/common/theme/prism_theme_scene.c"
     "${ASTER_FIRMWARE}/common/gfx/prism_2d.c")
 endif()
+if(PRISM_SCENE_RUNTIME)
+  set(S31_SCENE "${UI}/launcher/theme_scene_s31.c")
+  if(NOT EXISTS "${S31_SCENE}" OR NOT EXISTS "${UI}/launcher/prism_scene_host.h")
+    message(FATAL_ERROR "Unified scene runtime requires matching d.12s PrismOS checkout")
+  endif()
+  list(APPEND PRISM_SHELL_SOURCES "${S31_SCENE}" scene_host_port.c
+    "${ASTER_FIRMWARE}/common/theme/prism_theme_scene.c"
+    "${ASTER_FIRMWARE}/common/theme/prism_scene_board.c"
+    "${ASTER_FIRMWARE}/common/gfx/prism_2d.c"
+    "${ASTER_FIRMWARE}/common/audio/aster_audio_qos.c")
+  # Keep board-only audio macros off the rest of the legacy native UI.
+  set_source_files_properties("${S31_SCENE}" PROPERTIES
+    COMPILE_DEFINITIONS "ASTER_S31_AUDIO_QOS=1;PRISM_AUDIO_PRIORITY_LOAD=1")
+  set_source_files_properties(scene_host_port.c core.c
+    "${ASTER_FIRMWARE}/common/audio/aster_audio_qos.c" PROPERTIES
+    COMPILE_DEFINITIONS "ASTER_S31_AUDIO_QOS=1")
+endif()
 include("${ASTER_FIRMWARE}/common/setup/assets.cmake")
 include("${ASTER_FIRMWARE}/common/sources.cmake")
 file(GLOB_RECURSE LV_SOURCES "${ASTER_FIRMWARE}/third_party/lvgl/src/*.c")
@@ -97,6 +118,17 @@ endif()
 if(PRISM_STORYBOOK_POC)
   target_compile_definitions(aster-desktop-core PRIVATE CONFIG_PRISM_STORYBOOK_POC=1)
   target_include_directories(aster-desktop-core PRIVATE "${ASTER_FIRMWARE}/common/gfx")
+endif()
+if(PRISM_SCENE_RUNTIME)
+  target_compile_definitions(aster-desktop-core PRIVATE
+    CONFIG_PRISM_S31_SCENE_BACKEND=1 PRISM_SCENE_HOST_BACKEND=1)
+  target_include_directories(aster-desktop-core PRIVATE
+    "${ASTER_FIRMWARE}/common/theme" "${ASTER_FIRMWARE}/common/gfx"
+    "${ASTER_FIRMWARE}/common/audio")
+  if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    target_link_libraries(aster-desktop-core PRIVATE Threads::Threads)
+  endif()
 endif()
 if(PRISM_ENABLE_FAIRY_EXPERIMENT)
   target_compile_definitions(aster-desktop-core PRIVATE PRISM_FAIRY_EXPERIMENT=1)

@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: a9e0370d742b67256ed577e0f2b9f37907a09200
+          ref: 83c98aa7cfe085f325bf6ae9e0a0c39472b5acd1
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -102,6 +102,15 @@ jobs:
           PRISM_SIM_HIFI_PROJECT: ${{ github.workspace }}/prism-apps/HiFiPlayer
           PRISM_SIM_HIFI_SDK: ${{ github.workspace }}/prism-sdk
         run: python -m unittest discover -s desktop -p test_hifi_qt.py -v
+      - name: Verify real host threads and shared audio resource policy
+        working-directory: prism-sim
+        run: python -m unittest discover -s desktop -p test_scene_host_port.py -v
+      - name: Build exact asynchronous S31 scene adapter
+        working-directory: prism-sim
+        run: python desktop/build_native.py --firmware ../PrismOS --scene-runtime --fairy
+      - name: Verify asynchronous S31 scene lifecycle and injected pressure
+        working-directory: prism-sim
+        run: python desktop/smoke_scene_runtime.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

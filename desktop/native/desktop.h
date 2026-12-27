@@ -3,7 +3,12 @@
 #include <stdbool.h>
 #include "aster_services.h"
 extern unsigned desktop_width,desktop_height;
+#ifdef PRISM_SCENE_HOST_BACKEND
+#include <stdatomic.h>
+extern _Atomic uint64_t desktop_ms;
+#else
 extern uint64_t desktop_ms;
+#endif
 extern uint16_t *desktop_pixels;
 void desktop_init(unsigned w,unsigned h,const char *sd);
 void desktop_touch(int action,int x,int y,int slot);
