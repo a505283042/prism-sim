@@ -1197,10 +1197,28 @@ class Window(QMainWindow):
         self.log('scene_actors: ' + value)
         stats = dict(pair.split('=') for pair in value.split())
         choices = []
+        # PC-only labels; native worker authoritatively bounds selection and
+        # validates the PAC descriptor. Names never become paths/commands.
+        names = {}
+        if getattr(self.args, 'scene_runtime', False):
+            path = self.sd() / 'aster/themes/prism.fairy/actor-index.json'
+            try:
+                if path.stat().st_size <= 256 * 1024:
+                    index = json.loads(path.read_text(encoding='utf-8'))
+                    for key in ('person', 'pet'):
+                        for entry in index.get(key, [])[:128]:
+                            if type(entry.get('variant')) is int:
+                                value = entry.get('id', entry.get('source', ''))
+                                if isinstance(value, str):
+                                    names[key, entry['variant']] = ' '.join(value.split())[:60]
+            except (OSError, ValueError, TypeError, AttributeError):
+                names = {}
         for slot, name, label in ((1, 'person', '人物'), (2, 'pet', '动物')):
-            for variant in range(1, int(stats.get(name, '0')) + 1):
+            for variant in range(1, min(128, int(stats.get(name, '0'))) + 1):
                 if variant != int(stats.get(name + '_active', '0')):
-                    choices.append((f'{label} {variant}', slot, variant))
+                    source = names.get((name, variant), '')
+                    caption = f'{label} {variant}' + (f' · {source}' if source else '')
+                    choices.append((caption, slot, variant))
         if not choices:
             self.log('当前主题没有可切换的角色素材，请先加载具有角色变体的主题。')
             return
