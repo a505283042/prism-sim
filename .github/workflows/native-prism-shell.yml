@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: d1183680a97dba229f860fc86a5a2f0672afb80b
+          ref: d8442b5593e797ecec15678fe4c3f0125ea49125
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5

@@ -1,5 +1,6 @@
 """Native async PAL/1 worker test (synthetic assets, not device/audio timing)."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -85,10 +86,34 @@ def run(core,firmware):
             c.tick(20);route("flux")
             wait(lambda d:not d["ready"] and not d["worker"] and d["live"]==0,"FLUX leaked")
             c.send("M ?");check(c.receive(2,"theme")=="flux","not FLUX")
+            # Keep the old pack regression above; mount the same private layout
+            # with a new Widget/1 override without changing any pixel resources.
+            manifest=pack/"manifest.json"
+            doc=json.loads(manifest.read_text())
+            preset=json.loads((firmware/"docs/Fairy_widget_example.json").read_text())
+            music=preset["items"][0]
+            music.update(rect=[20,246,226,164],opacity=255,radius=0,day=[0xffffff,0xff0000,0x669944])
+            preset["items"][1].update(opacity=255,radius=0,day=[0x000000,0x00ff00,0x669944])
+            doc["widgets"]=preset
+            manifest.write_text(json.dumps(doc,separators=(",",":")),encoding="ascii")
+            cmd("SR delay 0");cmd("D 600","scene_time");route("prism.scene")
+            d=wait(lambda d:d["ready"] and d["period"]==0,"Widget/1 mount")
+            c.tick(10)
+            check(c.pixel(224,203)==0x1234,"old fixed music card still visible")
+            check(c.pixel(224,256)==0xf800,"custom music position/color not applied")
+            check(c.pixel(430,78)==0x07e0,"device status widget not rendered")
+            check(d["peak"]<=3*1024*1024,"widget changed pixel budget")
+            route("flux");wait(lambda d:not d["ready"] and not d["worker"] and not d["live"],"Widget/1 cleanup")
+            # A hidden widget must have no pixels at its configured location.
+            music["visible"]=0
+            manifest.write_text(json.dumps(doc,separators=(",",":")),encoding="ascii")
+            route("prism.scene");wait(lambda d:d["ready"],"hidden widget mount")
+            c.tick(10);check(c.pixel(224,256)==0x1234,"hidden music widget rendered")
+            route("flux");wait(lambda d:not d["ready"] and not d["worker"] and not d["live"],"hidden widget cleanup")
             success=True
         finally:
             c.close(success)
-    print("PASS: 48+12 library, day/night music card, high ordinal, PCM defer, rollback, APP remount, FLUX cleanup")
+    print("PASS: 48+12 library, day/night and configurable Widget/1, hidden widget, high ordinal, PCM defer, rollback, APP remount, FLUX cleanup")
 
 
 if __name__=="__main__":
