@@ -66,6 +66,7 @@ from firmware_paths import runtime_firmware
 from app_build import compile_project
 from system_media import SystemMedia
 from scene_time_options import preview_times
+from fairy_assets import inspect as inspect_fairy, THEME_REL
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
 FIRMWARE_ROOT = runtime_firmware(ROOT)
@@ -373,6 +374,12 @@ class Window(QMainWindow):
         self.scene_time = None
         self.scene_weather = self.scene_motion = self.scene_music_preview = None
         self.scene_last = None
+        self.runtime_target = None
+        self.runtime_queued = False
+        self.runtime_deadline = 0.0
+        self.runtime_timer = QTimer(self)
+        self.runtime_timer.setInterval(500)
+        self.runtime_timer.timeout.connect(self.poll_runtime_theme)
         if getattr(args, 'storybook', False):
             self.scene_time = QComboBox()
             scene_id = getattr(args, 'scene_theme', None) or 'prism.storybook'
@@ -412,7 +419,7 @@ class Window(QMainWindow):
             toolbar.addWidget(self.button('重绘统计', self.show_scene_damage))
         if getattr(args, 'scene_runtime', False):
             self.scene_time = QComboBox()
-            manifest = self.sd() / 'aster/themes/prism.fairy/manifest.json'
+            manifest = self.sd() / THEME_REL / 'manifest.json'
             for title, minute in preview_times(manifest):
                 self.scene_time.addItem(title, minute)
             initial = getattr(args, 'scene_minute', -1)
@@ -439,6 +446,12 @@ class Window(QMainWindow):
                 lambda _: self.native_command(f'SR delay {self.runtime_delay.currentData()}'))
             toolbar.addWidget(self.runtime_delay)
             toolbar.addWidget(self.button('场景诊断', self.show_runtime_stats))
+            self.runtime_theme = QComboBox()
+            self.runtime_theme.addItem('Fairy', 'prism.scene')
+            self.runtime_theme.addItem('FLUX', 'flux')
+            toolbar.addWidget(self.runtime_theme)
+            toolbar.addWidget(self.button('切换主题', self.switch_runtime_theme))
+            toolbar.addWidget(self.button('素材目录', self.open_fairy_folder))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -673,6 +686,9 @@ class Window(QMainWindow):
 
     def state(self):
         current = self.state_base / self.profile_key
+        # S31 has exactly one stable virtual SD per explicit state root.
+        if self.profile_key == 'fakepod-s31':
+            return current
         legacy = next(
             (
                 self.state_base / alias
@@ -732,6 +748,9 @@ class Window(QMainWindow):
             self.core.write((command + '\n').encode())
 
     def start_core(self, width, height):
+        self.runtime_timer.stop()
+        self.runtime_target = None
+        self.runtime_user_selected = False
         self.core_generation += 1
         generation = self.core_generation
         if self.core:
@@ -781,7 +800,9 @@ class Window(QMainWindow):
             self.native_command(f'D {self.scene_time.currentData()}')
             self.sync_runtime_pressure()
             self.native_command(f'SR delay {self.runtime_delay.currentData()}')
-            self.native_command('M prism.scene')
+            self.log(f'固定 Fairy 素材目录: {self.sd() / THEME_REL}')
+            # Wait for the native launcher to finish initial ticks before requesting.
+            QTimer.singleShot(900, lambda g=generation: self.start_runtime_theme(g))
         elif getattr(self.args, 'storybook', False) and (width, height) == (460, 460):
             self.native_command(f'D {self.scene_time.currentData()}')
             self.native_command('M prism.scene')
@@ -904,7 +925,11 @@ class Window(QMainWindow):
                     self.system_media.set_volume(volume)
                     self.send_bridge({'type': 'volume', 'volume': volume})
                 elif action == 'theme_request':
-                    self.log('外部主题实验请求：' + value)
+                    self.log('主题切换请求：' + value)
+                    if self.runtime_target and value in ('queued', 'rejected'):
+                        self.runtime_queued = value == 'queued'
+                elif action == 'theme':
+                    self.runtime_theme_response(value)
                 elif action == 'scene_actors':
                     QTimer.singleShot(0, lambda v=value: self.choose_scene_actor(v))
                 elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor', 'scene_renderer', 'scene_damage', 'scene_runtime', 'scene_runtime_stats', 'scene_time'):
@@ -1235,6 +1260,78 @@ class Window(QMainWindow):
     def show_scene_cache(self):
         self.logs.setVisible(True)
         self.native_command('G ?')
+
+    def open_fairy_folder(self):
+        folder = self.sd() / THEME_REL
+        # Do not create an empty theme (it would mask an import). Open its parent
+        # if the resource pack has not been imported yet.
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder if folder.is_dir() else folder.parent)))
+        self.log(f'固定 Fairy 素材目录: {folder}')
+
+    def start_runtime_theme(self, generation):
+        if generation == self.core_generation and not self.closing and not self.runtime_user_selected and self.runtime_target is None:
+            self.request_runtime_theme('prism.scene')
+
+    def switch_runtime_theme(self):
+        self.runtime_user_selected = True
+        self.request_runtime_theme(self.runtime_theme.currentData())
+
+    def request_runtime_theme(self, target):
+        if target not in ('prism.scene', 'flux') or self.closing:
+            return
+        if self.profile_key != 'fakepod-s31' or self.native_size != (460, 460) or self.active:
+            self.log('请先返回 S31 460×460 主页再切换主题。')
+            self.logs.setVisible(True)
+            return
+        if target == 'prism.scene':
+            try:
+                info = inspect_fairy(self.sd() / THEME_REL)
+            except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                self.logs.setVisible(True)
+                self.log(f'Fairy 素材检查失败: {exc}。固定路径: {self.sd() / THEME_REL}')
+                self.log('可用 python desktop/fairy_assets.py --auto 从旧 state 复制完整资源。')
+                self.statusBar().showMessage('Fairy 资源缺失或不完整，保留当前桌面', 12000)
+                return
+            self.log(f'Fairy 素材检查: {info}')
+        self.runtime_target = target
+        self.runtime_queued = False
+        self.runtime_deadline = time.monotonic() + 20
+        self.runtime_timer.start()
+        self.poll_runtime_theme()
+
+    def poll_runtime_theme(self):
+        target = self.runtime_target
+        if not target or self.closing or self.active:
+            self.runtime_timer.stop()
+            self.runtime_target = None
+            return
+        if time.monotonic() >= self.runtime_deadline:
+            self.runtime_timer.stop()
+            self.runtime_target = None
+            self.logs.setVisible(True)
+            self.log(f'主题未在 20 秒内切换至 {target}；请查看场景诊断与构建参数。')
+            self.log('若命令被拒绝，请确认 build_native.py --scene-runtime --fairy。')
+            self.statusBar().showMessage('主题切换未完成，请查看日志', 12000)
+            self.native_command('SR ?')
+            return
+        # Query actual committed theme; "queued" does not mean success.
+        self.native_command('M ?')
+        if not self.runtime_queued:
+            self.native_command(f'M {target}')
+
+    def runtime_theme_response(self, value):
+        if not getattr(self.args, 'scene_runtime', False):
+            return
+        if self.runtime_target == value:
+            self.runtime_timer.stop()
+            self.runtime_target = None
+            self.log(f'主题已切换: {value}')
+            self.statusBar().showMessage(f'当前主题: {value}', 5000)
+        if self.runtime_target is None:
+            index = self.runtime_theme.findData(value)
+            if index >= 0:
+                self.runtime_theme.setCurrentIndex(index)
 
     def sync_runtime_pressure(self, *_):
         if getattr(self.args, 'scene_runtime', False):
@@ -1741,7 +1838,3 @@ def main():
 
 if __name__ == '__main__':
     raise SystemExit(main())
-
-
-
-

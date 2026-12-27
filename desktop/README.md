@@ -1,5 +1,25 @@
 # PrismOS Python 系统模拟器
 
+## Fairy 固定素材目录（S31 长期使用）
+
+所有正常 Fairy 开发都统一使用：
+
+```text
+prism-sim/state/desktop/fakepod-s31/shared/sd/aster/themes/prism.fairy/
+```
+
+在 Animation Studio 中直接导出到上面的主题目录（以 manifest.json 位于 prism.fairy 根目录为准）。如果导出器要求 SD 根目录，选择 `prism-sim/state/desktop/fakepod-s31/shared/sd`。保留现有音乐、APP、KV，禁止不同开发阶段更换日常素材路径。
+
+```powershell
+py -3.13 desktop/fairy_assets.py --auto
+py -3.13 desktop/main.py --profile fakepod-s31 --scene-runtime
+```
+
+首次迁移：工具只在唯一有效旧资源包时复制，保留原文件；已有合法固定包则直接使用。若有多个旧包或导出在其他地方，用 `--source "完整 prism.fairy 目录或 SD 根目录"` 显式导入。不覆盖现有目录、不生成测试方块。GUI 提供 Fairy/FLUX、切换主题和素材目录按钮，并查询实际已切换主题；错误显示到日志。
+
+以下历史阶段中的 `--state` 命令只适用于独立回归测试，不用于日常运行。正常启动不加 `--state`，不同分支仍使用同一个固定目录。
+
+
 从源码构建时，将 `prism-sim` 和 `PrismOS` 放在同一父目录（也可显式选择已支持的旧 Aster 源码）。便携包已包含桌面核心和运行依赖。
 
 此入口使用 PySide6 原生窗口，不启动网页服务器或 WebView。Launcher、卡片动画、手势、下拉设置、Wi-Fi 设置页、启动画面和首次开机进度页直接编译固件 C/LVGL 源码，通过 `aster_device`、`aster_os`、`aster_services` 端口接入桌面。APP 继续由已有 Node/WASM 运行时执行，独立进程异常或超时后可返回桌面。APP 文本读取虚拟 SD 卡上的 CPFONT v4，与设备使用相同字形、整数宽度和基线。
