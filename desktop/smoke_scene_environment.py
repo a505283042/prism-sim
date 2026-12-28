@@ -27,7 +27,7 @@ def run(core,firmware):
             def cmd(value,event="scene_runtime"):
                 c.send(value);check(c.receive(2,event)=="accepted","rejected: "+value)
             for command in ("I 1","C","R"):c.send(command)
-            c.tick(70);cmd("D 600","scene_time");cmd("SR playing 0")
+            c.tick(70);cmd("D 600","scene_time");cmd("SR playing 0");cmd("SR weather 1")
             c.send("M prism.scene");check(c.receive(2,"theme_request")=="queued","theme rejected")
             wait(lambda d:d["ready"] and d["env_updates"]>0 and d["weather"]==1,"clear mount")
             check(stats()["particles"]==0,"unexpected clear particles")
@@ -43,6 +43,15 @@ def run(core,firmware):
             check(d["peak"]<=3*1024*1024,"pixel budget")
             c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
             wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"environment leaked")
+            # Older resource packs without PEN must still follow live weather.
+            (pack/"environment.pen").unlink()
+            cmd("SR weather 4")
+            c.send("M prism.scene");check(c.receive(2,"theme_request")=="queued","fallback theme rejected")
+            wait(lambda d:d["ready"] and d["particles"]>=10,"built-in weather fallback")
+            cmd("SR weather 0")
+            wait(lambda d:d["weather"]==0 and d["particles"]==0,"unknown weather must not fabricate")
+            c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
+            wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"fallback leaked")
             success=True
         finally:c.close(success)
     print("PASS: PEN1 weather, day/night, behavior, QoS pause, bounded particles and FLUX cleanup")

@@ -66,6 +66,7 @@ from firmware_paths import runtime_firmware
 from app_build import compile_project
 from system_media import SystemMedia
 from scene_time_options import preview_times
+from weather_service import WeatherService, LABELS as WEATHER_LABELS
 from fairy_assets import inspect as inspect_fairy, THEME_REL
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
@@ -374,6 +375,8 @@ class Window(QMainWindow):
         self.scene_time = None
         self.scene_weather = self.scene_motion = self.scene_music_preview = None
         self.scene_last = None
+        self.weather_service = None
+        self.weather_last = None
         self.runtime_target = None
         self.runtime_queued = False
         self.runtime_deadline = 0.0
@@ -446,6 +449,14 @@ class Window(QMainWindow):
                 lambda _: self.native_command(f'SR delay {self.runtime_delay.currentData()}'))
             toolbar.addWidget(self.runtime_delay)
             toolbar.addWidget(self.button('场景诊断', self.show_runtime_stats))
+            self.weather_service = WeatherService(self.state() / 'weather-city.json',
+                offline=bool(getattr(args,'smoke',False) or os.getenv('PRISM_WEATHER_OFFLINE')=='1'))
+            self.weather_button = self.button('设置城市', self.choose_weather_city)
+            self.weather_status = QLabel('天气：未设置城市')
+            self.weather_status.setToolTip('Open-Meteo 当前天气，每15分钟刷新；只将选定城市坐标发送给服务。')
+            toolbar.addWidget(self.weather_button)
+            toolbar.addWidget(self.weather_status)
+
             self.runtime_theme = QComboBox()
             self.runtime_theme.addItem('Fairy', 'prism.scene')
             self.runtime_theme.addItem('FLUX', 'flux')
@@ -793,6 +804,7 @@ class Window(QMainWindow):
             self.native_command(f"F {getattr(self.args, 'scene_theme', None) or 'prism.storybook'}")
         self.sync_catalog()
         self.scene_last = None
+        self.weather_last = None
         self.sync_scene_state()
         if self.active:
             self.native_command('H')
@@ -1342,10 +1354,46 @@ class Window(QMainWindow):
         self.logs.setVisible(True)
         self.native_command('SR ?')
 
+    def choose_weather_city(self):
+        service=self.weather_service
+        if not service:return
+        if service.offline:
+            self.statusBar().showMessage("离线测试模式：天气查询已禁用",5000);return
+        text,ok=QInputDialog.getText(self,"天气所在地","输入城市名称（例如 Taipei 或 Shanghai）")
+        if ok and text.strip():
+            if service.search(text):
+                self.weather_status.setText("正在查找城市…")
+            else:self.statusBar().showMessage("天气查询正在进行，请稍后",3000)
+
+    def sync_weather(self):
+        service=self.weather_service
+        if not service:return
+        result=service.tick()
+        if result:
+            kind,value,error=result
+            if kind=="cities":
+                if error:self.error(error)
+                else:
+                    names=[loc["name"] for loc in value]
+                    selected,ok=QInputDialog.getItem(self,"确认所在地","仅选择城市，不选择天气",names,0,False)
+                    if ok:
+                        try:service.choose(value[names.index(selected)])
+                        except OSError as e:self.error(str(e))
+            elif error:
+                self.log("天气刷新失败："+error)
+        name=service.city["name"] if service.city else "未设置城市"
+        temp="" if service.temperature is None else f" {service.temperature:.0f}°C"
+        label=f"{name} · {WEATHER_LABELS[service.weather]}{temp}"
+        if self.weather_status.text()!=label:self.weather_status.setText(label)
+        if self.weather_last!=service.weather:
+            self.weather_last=service.weather
+            self.native_command(f"SR weather {service.weather}")
+
     def sync_scene_state(self, *_):
         if getattr(self.args, 'scene_runtime', False):
             if not self.core or self.core.state() != QProcess.ProcessState.Running or self.native_size != (460,460):
                 return
+            self.sync_weather()
             player = self.system_media.player
             playing = int(getattr(self.args, 'scene_playing', False) or
                           (player is not None and player.playbackState() == QMediaPlayer.PlaybackState.PlayingState))
