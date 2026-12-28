@@ -3,10 +3,17 @@ import argparse,subprocess,sys,tempfile,time
 from pathlib import Path
 from accept_fairy_runtime import Core,check
 
-def run(core,firmware):
+def run(core,firmware,compressed=False):
     with tempfile.TemporaryDirectory(prefix="prism-pad-") as t,tempfile.TemporaryFile() as log:
         sd=Path(t);subprocess.run([sys.executable,str(firmware/"tools/make_fairy_action_fixture.py"),"--sd",str(sd)],check=True)
-        pack=sd/"aster/themes/prism.fairy";c=Core(core,sd,log,100);success=False
+        pack=sd/"aster/themes/prism.fairy"
+        if compressed:
+            sys.path.insert(0,str(firmware/"tools"))
+            from prism_asset_codec import compress_pack
+            report=compress_pack(pack)
+            check(report["stored_bytes"]<report["raw_bytes"],"fixture did not compress")
+            print("PZC1:",report)
+        c=Core(core,sd,log,100);success=False
         try:
             def stats():
                 c.send("SR ?");return {k:int(v) for k,v in (p.split("=") for p in c.receive(2,"scene_runtime_stats").split())}
@@ -43,4 +50,4 @@ def run(core,firmware):
         finally:c.close(success)
     print("PASS: PAD worker, PCM gate, one-hop, night, optional fallback, FLUX")
 if __name__=="__main__":
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--core",type=Path,required=True);p.add_argument("--firmware",type=Path,required=True);a=p.parse_args();run(a.core.resolve(),a.firmware.resolve())
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument("--core",type=Path,required=True);p.add_argument("--firmware",type=Path,required=True);p.add_argument("--compressed",action="store_true");a=p.parse_args();run(a.core.resolve(),a.firmware.resolve(),a.compressed)

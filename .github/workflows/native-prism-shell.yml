@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: f5d197b4e41b466a1f68339421e64874ef1af858
+          ref: 8a92507201e546a95d9aab082f81e7f835a4319a
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -130,6 +130,9 @@ jobs:
       - name: Full action library, QoS and behavior smoke
         working-directory: prism-sim
         run: python desktop/smoke_scene_action_library.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: PZC1 compressed pixel resources and QoS
+        working-directory: prism-sim
+        run: python desktop/smoke_scene_action_library.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS --compressed
       - name: PAD2 behavior worker and event conditions
         working-directory: prism-sim
         run: python desktop/smoke_scene_behavior_engine.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
