@@ -26,7 +26,15 @@ def _asset(root, name, size=None):
     if not p.resolve().is_relative_to(root) or not p.is_file():
         raise ValueError(f"缺少素材: {name}")
     if size is not None and p.stat().st_size != size:
-        raise ValueError(f"素材大小不符: {name}")
+        actual=p.stat().st_size
+        valid=False
+        if rel.parts[0] in ("layers","backgrounds") and 20<=actual<size:
+            with p.open("rb") as f:
+                magic,raw,frame,page,count=struct.unpack("<4s4I",f.read(20))
+            valid=(magic==b"PZC1" and raw==size and page==8190 and 0<frame<=460*460*3
+                   and raw%frame==0 and raw//frame<=1024
+                   and count==raw//frame*((frame+page-1)//page) and 20+count*24<actual)
+        if not valid:raise ValueError(f"素材大小不符: {name}")
     return p
 
 
