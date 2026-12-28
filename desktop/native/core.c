@@ -224,7 +224,7 @@ int main(int argc, char **argv)
 #endif
 #ifdef PRISM_SCENE_HOST_BACKEND
         } else if (!strncmp(line,"SR ",3)) {
-            int a,b; char extra;
+            int a,b,c; char extra;
             if (!strcmp(line+3,"?")) {
                 prism_scene_host_stats_t d; aster_audio_qos_snapshot_t q; char stats[640];
                 prism_scene_host_stats(&d); aster_audio_qos_snapshot(&q);
@@ -242,6 +242,8 @@ int main(int argc, char **argv)
                     ok=scene_host_watermarks(a,b);
                 else if (sscanf(line+3,"delay %d %c",&a,&extra)==1)
                     ok=scene_host_delay(a);
+                else if (sscanf(line+3,"weather_info %d %d %d %c",&a,&b,&c,&extra)==3)
+                    ok=prism_scene_host_weather_info(a,b,c);
                 else if (sscanf(line+3,"weather %d %c",&a,&extra)==1)
                     ok=prism_scene_host_weather(a);
                 else if (sscanf(line+3,"playing %d %c",&a,&extra)==1)

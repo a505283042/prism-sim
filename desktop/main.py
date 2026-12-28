@@ -942,6 +942,8 @@ class Window(QMainWindow):
                         self.runtime_queued = value == 'queued'
                 elif action == 'theme':
                     self.runtime_theme_response(value)
+                elif action == 'weather_city':
+                    QTimer.singleShot(0, self.choose_weather_city)
                 elif action == 'scene_actors':
                     QTimer.singleShot(0, lambda v=value: self.choose_scene_actor(v))
                 elif action in ('scene_select', 'scene_budget', 'scene_cache', 'scene_actor', 'scene_renderer', 'scene_damage', 'scene_runtime', 'scene_runtime_stats', 'scene_time'):
@@ -1385,9 +1387,12 @@ class Window(QMainWindow):
         temp="" if service.temperature is None else f" {service.temperature:.0f}°C"
         label=f"{name} · {WEATHER_LABELS[service.weather]}{temp}"
         if self.weather_status.text()!=label:self.weather_status.setText(label)
-        if self.weather_last!=service.weather:
-            self.weather_last=service.weather
-            self.native_command(f"SR weather {service.weather}")
+        temperature = round(service.temperature) if service.temperature is not None else -999
+        if not -100 <= temperature <= 100:temperature=-999
+        snapshot=(service.weather, temperature, int(service.city is not None))
+        if self.weather_last!=snapshot:
+            self.weather_last=snapshot
+            self.native_command("SR weather_info %d %d %d" % snapshot)
 
     def sync_scene_state(self, *_):
         if getattr(self.args, 'scene_runtime', False):
