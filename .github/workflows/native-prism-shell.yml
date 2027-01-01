@@ -39,6 +39,7 @@ jobs:
           python -m unittest discover -s tests -p test_fairy_stable_runtime.py -v
           python -m unittest discover -s tests -p test_scene_environment.py -v
           python -m unittest discover -s tests -p test_scene_perf.py -v
+          python -m unittest discover -s tests -p test_scene_pipeline.py -v
           python -m unittest discover -s tests -p test_s31_weather_accept.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
