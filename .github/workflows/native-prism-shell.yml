@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 7c9685750b928e0090a23f09344e6b4c5fa19e2c
+          ref: e7ef197efef7bedcf8c9b531bd7c1d0f1abd8e59
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -139,6 +139,9 @@ jobs:
       - name: PEN1 environment, weather and audio gate
         working-directory: prism-sim
         run: python desktop/smoke_scene_environment.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
+      - name: PMO layered motion, QoS and cleanup
+        working-directory: prism-sim
+        run: python desktop/smoke_scene_motion.py --core build/desktop-core/aster-desktop-core --firmware ../PrismOS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

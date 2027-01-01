@@ -226,15 +226,16 @@ int main(int argc, char **argv)
         } else if (!strncmp(line,"SR ",3)) {
             int a,b,c; char extra;
             if (!strcmp(line+3,"?")) {
-                prism_scene_host_stats_t d; aster_audio_qos_snapshot_t q; char stats[640];
+                prism_scene_host_stats_t d; aster_audio_qos_snapshot_t q; char stats[736];
                 prism_scene_host_stats(&d); aster_audio_qos_snapshot(&q);
-                snprintf(stats,sizeof(stats),"ready=%u worker=%u phase=%u live=%u peak=%u frames=%u period=%u person=%u pet=%u person_active=%u pet_active=%u pending=%u rollback=%u qos=%u pcm=%u defer=%u waits=%u person_action=%u pet_action=%u person_starts=%u pet_starts=%u action_fallbacks=%u weather=%u particles=%u env_updates=%u env_skips=%u",
+                snprintf(stats,sizeof(stats),"ready=%u worker=%u phase=%u live=%u peak=%u frames=%u period=%u person=%u pet=%u person_active=%u pet_active=%u pending=%u rollback=%u qos=%u pcm=%u defer=%u waits=%u person_action=%u pet_action=%u person_starts=%u pet_starts=%u action_fallbacks=%u weather=%u particles=%u env_updates=%u env_skips=%u motion_active=%u motion_ms=%u motion_sprite=%u person_dx=%d person_angle=%d",
                     (unsigned)d.ready,(unsigned)d.worker,(unsigned)d.phase,(unsigned)d.live,
                     (unsigned)d.peak,(unsigned)d.frames,(unsigned)d.period,(unsigned)d.counts[0],
                     (unsigned)d.counts[1],(unsigned)d.active[0],(unsigned)d.active[1],(unsigned)d.pending,
                     (unsigned)d.rollback,(unsigned)q.mode,(unsigned)q.percent,(unsigned)q.anim_defers,(unsigned)q.load_waits,(unsigned)d.action[0],(unsigned)d.action[1],
                     (unsigned)d.action_starts[0],(unsigned)d.action_starts[1],(unsigned)d.action_fallbacks,
-                    (unsigned)d.weather,(unsigned)d.particles,(unsigned)d.env_updates,(unsigned)d.env_skips);
+                    (unsigned)d.weather,(unsigned)d.particles,(unsigned)d.env_updates,(unsigned)d.env_skips,
+                    (unsigned)d.motion_active,(unsigned)d.motion_ms,(unsigned)d.motion_sprite,(int)d.person_dx,(int)d.person_angle);
                 desktop_event("scene_runtime_stats",stats);
             } else {
                 bool ok=false;
