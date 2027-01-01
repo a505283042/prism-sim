@@ -95,3 +95,14 @@ class WeatherService:
         if self.city and not self.busy and now>=self.next and not (event and event[0]=="cities"):
             self._submit("weather",current,self.city)
         return event
+
+
+def display_snapshot(service, override=-1):
+    """Resolve display-only test conditions; never change service/city state."""
+    if 0 <= override < len(LABELS):
+        return f"测试天气 · {LABELS[override]}（非真实天气）", (override,-999,1)
+    name=service.city["name"] if service.city else "未设置城市"
+    temp="" if service.temperature is None else f" {service.temperature:.0f}°C"
+    temperature=round(service.temperature) if service.temperature is not None else -999
+    if not -100 <= temperature <= 100:temperature=-999
+    return f"{name} · {LABELS[service.weather]}{temp}", (service.weather,temperature,int(service.city is not None))

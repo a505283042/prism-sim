@@ -66,7 +66,7 @@ from firmware_paths import runtime_firmware
 from app_build import compile_project
 from system_media import SystemMedia
 from scene_time_options import preview_times
-from weather_service import WeatherService, LABELS as WEATHER_LABELS
+from weather_service import WeatherService, display_snapshot
 from fairy_assets import inspect as inspect_fairy, THEME_REL
 
 ROOT = Path(getattr(sys, '_MEIPASS', Path(__file__).resolve().parents[1]))
@@ -377,6 +377,8 @@ class Window(QMainWindow):
         self.scene_last = None
         self.weather_service = None
         self.weather_last = None
+        self.runtime_weather_test = None
+        scene_toolbar = None
         self.runtime_target = None
         self.runtime_queued = False
         self.runtime_deadline = 0.0
@@ -403,7 +405,7 @@ class Window(QMainWindow):
             for i, title in enumerate(('无天气', '晴', '多云', '阴', '雨', '雪', '雾')):
                 self.scene_weather.addItem(title, i)
             self.scene_weather.setCurrentIndex(('unknown', 'clear', 'cloudy', 'overcast',
-                                                'rain', 'snow', 'fog').index(getattr(args, 'scene_weather', 'unknown')))
+                                                'rain', 'snow', 'fog').index((getattr(args, 'scene_weather', None) or 'unknown')))
             self.scene_weather.setToolTip('虚拟天气预览，不连接在线天气服务')
             self.scene_motion = QPushButton('动画')
             self.scene_motion.setCheckable(True)
@@ -421,6 +423,9 @@ class Window(QMainWindow):
             toolbar.addWidget(self.button('主题缓存', self.show_scene_cache))
             toolbar.addWidget(self.button('重绘统计', self.show_scene_damage))
         if getattr(args, 'scene_runtime', False):
+            scene_toolbar = QHBoxLayout()
+            scene_toolbar.setContentsMargins(14, 0, 14, 8)
+            scene_toolbar.setSpacing(8)
             self.scene_time = QComboBox()
             manifest = self.sd() / THEME_REL / 'manifest.json'
             for title, minute in preview_times(manifest):
@@ -433,36 +438,46 @@ class Window(QMainWindow):
             self.scene_time.setCurrentIndex(index)
             self.scene_time.currentIndexChanged.connect(
                 lambda _: self.native_command(f'D {self.scene_time.currentData()}'))
-            toolbar.addWidget(self.scene_time)
-            toolbar.addWidget(self.button('时间', self.scene_time_dialog))
-            toolbar.addWidget(self.button('搭档', lambda: self.native_command('V ?')))
+            scene_toolbar.addWidget(self.scene_time)
+            scene_toolbar.addWidget(self.button('时间', self.scene_time_dialog))
+            scene_toolbar.addWidget(self.button('搭档', lambda: self.native_command('V ?')))
             self.runtime_pressure = QComboBox()
             for title, value in [('模拟音频：关闭', -1), ('PCM 充足', 100),
                                  ('PCM 保护', 65), ('PCM 预警', 40), ('PCM 临界', 10)]:
                 self.runtime_pressure.addItem(title, value)
             self.runtime_pressure.currentIndexChanged.connect(self.sync_runtime_pressure)
-            toolbar.addWidget(self.runtime_pressure)
+            scene_toolbar.addWidget(self.runtime_pressure)
             self.runtime_delay = QComboBox()
             for ms in (0, 2, 5, 20, 50, 100):
                 self.runtime_delay.addItem(f'SD +{ms}ms', ms)
             self.runtime_delay.currentIndexChanged.connect(
                 lambda _: self.native_command(f'SR delay {self.runtime_delay.currentData()}'))
-            toolbar.addWidget(self.runtime_delay)
-            toolbar.addWidget(self.button('场景诊断', self.show_runtime_stats))
+            scene_toolbar.addWidget(self.runtime_delay)
+            scene_toolbar.addWidget(self.button('场景诊断', self.show_runtime_stats))
             self.weather_service = WeatherService(self.state() / 'weather-city.json',
                 offline=bool(getattr(args,'smoke',False) or os.getenv('PRISM_WEATHER_OFFLINE')=='1'))
             self.weather_button = self.button('设置城市', self.choose_weather_city)
             self.weather_status = QLabel('天气：未设置城市')
             self.weather_status.setToolTip('Open-Meteo 当前天气，每15分钟刷新；只将选定城市坐标发送给服务。')
-            toolbar.addWidget(self.weather_button)
-            toolbar.addWidget(self.weather_status)
+            scene_toolbar.addWidget(self.weather_button)
+            scene_toolbar.addWidget(self.weather_status)
+            self.runtime_weather_test = QComboBox()
+            self.runtime_weather_test.addItem('天气：真实 / 自动', -1)
+            for i, title in enumerate(('未知', '晴朗', '多云', '阴天', '雨天', '雪天', '雾')):
+                self.runtime_weather_test.addItem('测试：' + title, i)
+            test_weather = getattr(args, 'scene_weather', None)
+            if test_weather is not None:
+                self.runtime_weather_test.setCurrentIndex(1 + ('unknown','clear','cloudy','overcast','rain','snow','fog').index(test_weather))
+            self.runtime_weather_test.setToolTip('仅本次模拟器会话；不写城市配置、不影响真机。选择真实/自动恢复联网天气。')
+            self.runtime_weather_test.currentIndexChanged.connect(self.sync_scene_state)
+            scene_toolbar.addWidget(self.runtime_weather_test)
 
             self.runtime_theme = QComboBox()
             self.runtime_theme.addItem('Fairy', 'prism.scene')
             self.runtime_theme.addItem('FLUX', 'flux')
-            toolbar.addWidget(self.runtime_theme)
-            toolbar.addWidget(self.button('切换主题', self.switch_runtime_theme))
-            toolbar.addWidget(self.button('素材目录', self.open_fairy_folder))
+            scene_toolbar.addWidget(self.runtime_theme)
+            scene_toolbar.addWidget(self.button('切换主题', self.switch_runtime_theme))
+            scene_toolbar.addWidget(self.button('素材目录', self.open_fairy_folder))
         toolbar.addStretch()
         self.imu_button = self.button('虚拟 IMU', self.open_imu_dialog)
         self.home_button = self.button('主页', self.go_home)
@@ -488,7 +503,14 @@ class Window(QMainWindow):
         ]:
             toolbar.addWidget(button)
         top = QWidget()
-        top.setLayout(toolbar)
+        if scene_toolbar is not None:
+            top_rows = QVBoxLayout(top)
+            top_rows.setContentsMargins(0, 0, 0, 0)
+            top_rows.setSpacing(0)
+            top_rows.addLayout(toolbar)
+            top_rows.addLayout(scene_toolbar)
+        else:
+            top.setLayout(toolbar)
         splitter = QSplitter(Qt.Orientation.Vertical)
         splitter.addWidget(self.screen)
         splitter.addWidget(self.logs)
@@ -1383,13 +1405,9 @@ class Window(QMainWindow):
                         except OSError as e:self.error(str(e))
             elif error:
                 self.log("天气刷新失败："+error)
-        name=service.city["name"] if service.city else "未设置城市"
-        temp="" if service.temperature is None else f" {service.temperature:.0f}°C"
-        label=f"{name} · {WEATHER_LABELS[service.weather]}{temp}"
+        override = self.runtime_weather_test.currentData() if self.runtime_weather_test is not None else -1
+        label,snapshot=display_snapshot(service,override)
         if self.weather_status.text()!=label:self.weather_status.setText(label)
-        temperature = round(service.temperature) if service.temperature is not None else -999
-        if not -100 <= temperature <= 100:temperature=-999
-        snapshot=(service.weather, temperature, int(service.city is not None))
         if self.weather_last!=snapshot:
             self.weather_last=snapshot
             self.native_command("SR weather_info %d %d %d" % snapshot)
@@ -1801,7 +1819,7 @@ def parse_args(argv=None):
     parser.add_argument('--storybook', action='store_true', help='Select prism.storybook through the common scene engine')
     parser.add_argument('--scene-theme', help='Select a schema-2 scene ID (prism.<name>) from virtual SD')
     parser.add_argument('--scene-minute', type=int, default=-1, help='Storyboard local minute 0–1439, or -1 for real time')
-    parser.add_argument('--scene-weather', choices=('unknown', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'fog'), default='unknown')
+    parser.add_argument('--scene-weather', choices=('unknown', 'clear', 'cloudy', 'overcast', 'rain', 'snow', 'fog'), default=None, help='Simulated weather for this session; Scene Runtime defaults to live weather')
     parser.add_argument('--scene-cache-mib', type=int, choices=(1, 2, 3),
                         help='Schema-2 theme cache limit in MiB (default 2; schema 1 stays 512 KiB)')
     parser.add_argument('--scene-renderer', choices=('lvgl', '2d'), default='lvgl',
@@ -1840,7 +1858,9 @@ def parse_args(argv=None):
         parser.error('select only one external theme')
     if not -1 <= args.scene_minute < 1440 or (args.scene_minute != -1 and not (args.storybook or args.scene_runtime)):
         parser.error('--scene-minute requires --storybook and a minute from 0 through 1439, or -1')
-    if not args.storybook and (args.scene_weather != 'unknown' or args.scene_static or (args.scene_playing and not args.scene_runtime) or args.scene_cache_mib is not None or args.scene_renderer != 'lvgl'):
+    if args.scene_weather is not None and not (args.storybook or args.scene_runtime):
+        parser.error('--scene-weather requires --storybook or --scene-runtime')
+    if not args.storybook and (args.scene_static or (args.scene_playing and not args.scene_runtime) or args.scene_cache_mib is not None or args.scene_renderer != 'lvgl'):
         parser.error('scene preview flags require --storybook')
     if args.resources and not args.app:
         parser.error('--resources 需要同时指定 --app')
