@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: a505283042/PrismOS
-          ref: 10aa21f109f64dac2af9b119e2f0c44ce6ecffc5
+          ref: bb8742a5b7ff8c276798c88d88ea970b7167bb3c
           path: PrismOS
           lfs: true
       - uses: actions/setup-python@v5
@@ -40,6 +40,7 @@ jobs:
           python -m unittest discover -s tests -p test_scene_environment.py -v
           python -m unittest discover -s tests -p test_scene_perf.py -v
           python -m unittest discover -s tests -p test_scene_pipeline.py -v
+          python -m unittest discover -s tests -p test_scene_lifecycle.py -v
           python -m unittest discover -s tests -p test_s31_weather_accept.py -v
       - name: Build PrismOS native desktop core
         working-directory: prism-sim
