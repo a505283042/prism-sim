@@ -3,6 +3,23 @@ import argparse,struct,subprocess,sys,tempfile,time
 from pathlib import Path
 from accept_fairy_runtime import Core,check
 
+class FrameCore(Core):
+    frame=None
+    def read(self,n):
+        data=super().read(n)
+        if n==8+460*460*2:self.frame=data[8:]
+        return data
+    def cloud_region(self,base,visible_left):
+        if self.frame is None:return False
+        visible=blocked=0
+        for y in range(365,400):
+            for x in range(10,450):
+                v=struct.unpack_from("<H",self.frame,(y*460+x)*2)[0]
+                if v!=base:
+                    if (x<230)==visible_left:visible+=1
+                    else:blocked+=1
+        return visible>20 and blocked==0
+
 def run(core,firmware):
     with tempfile.TemporaryDirectory(prefix="prism-env-") as t,tempfile.TemporaryFile() as log:
         sd=Path(t);subprocess.run([sys.executable,str(firmware/"tools/make_fairy_action_fixture.py"),"--sd",str(sd)],check=True)
@@ -14,7 +31,7 @@ def run(core,firmware):
             (pack/f"actors/a-{slot}-1.pad").write_bytes(
                 struct.pack("<4s6H",b"PAD2",2,slot,1,1,1,0)+
                 struct.pack("<13H",280+slot*40,300,5,7,5,5,100,5,1,flags,event,15,8))
-        c=Core(core,sd,log,100);success=False
+        c=FrameCore(core,sd,log,120);success=False
         try:
             def stats():
                 c.send("SR ?");return {k:int(v) for k,v in (p.split("=") for p in c.receive(2,"scene_runtime_stats").split())}
@@ -54,8 +71,23 @@ def run(core,firmware):
             wait(lambda d:d["weather"]==0 and d["particles"]==0,"unknown weather must not fabricate")
             c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
             wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"fallback leaked")
+            # PCL2 mask: opaque on one half and wholly masked on the other;
+            # switch period to reverse visibility; assert actual RGB565 pixels.
+            (pack/"environment.pen").write_bytes(struct.pack("<4s4H",b"PEN2",2,1,1,0)+
+                struct.pack("<10HI",6,24,3,2,1,255,0,360,460,45,0xffffff))
+            def mask_row(left):
+                return bytes(sum((3 if ((4*i+j<230)==left) else 0)<<(2*j) for j in range(4)) for i in range(115))
+            (pack/"cloud.pcl").write_bytes(struct.pack("<4sHH",b"PCL2",460,460)+mask_row(True)*460+mask_row(False)*460)
+            cmd("D 600","scene_time");cmd("SR weather 1")
+            c.send("M prism.scene");check(c.receive(2,"theme_request")=="queued","pixel mask theme rejected")
+            wait(lambda d:d["ready"] and d["particles"]==24 and c.cloud_region(0x1234,True),"PCL2 day pixels")
+            cmd("D 1300","scene_time")
+            wait(lambda d:d["period"]==1 and c.cloud_region(0x4321,False),"PCL2 night pixels")
+            check(stats()["peak"]<=3*1024*1024,"PCL2 memory budget")
+            c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
+            wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"pixel mask leaked")
             success=True
         finally:c.close(success)
-    print("PASS: PEN2 24-particle profiles, weather, day/night, behavior, QoS pause, bounded particles and FLUX cleanup")
+    print("PASS: PEN2 24-particle profiles, weather, day/night, behavior, QoS pause, bounded particles, PCL2 visible/blocked pixels and FLUX cleanup")
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--core",type=Path,required=True);p.add_argument("--firmware",type=Path,required=True);a=p.parse_args();run(a.core.resolve(),a.firmware.resolve())
