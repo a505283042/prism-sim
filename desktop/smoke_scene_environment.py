@@ -71,23 +71,23 @@ def run(core,firmware):
             wait(lambda d:d["weather"]==0 and d["particles"]==0,"unknown weather must not fabricate")
             c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
             wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"fallback leaked")
-            # PCL2 mask: opaque on one half and wholly masked on the other;
+            # PCL3 mask: opaque on one half and wholly masked on the other;
             # switch period to reverse visibility; assert actual RGB565 pixels.
-            (pack/"environment.pen").write_bytes(struct.pack("<4s4H",b"PEN2",2,1,1,0)+
-                struct.pack("<10HI",6,24,3,2,1,255,0,360,460,45,0xffffff))
-            def mask_row(left):
-                return bytes(sum((3 if ((4*i+j<230)==left) else 0)<<(2*j) for j in range(4)) for i in range(115))
-            (pack/"cloud.pcl").write_bytes(struct.pack("<4sHH",b"PCL2",460,460)+mask_row(True)*460+mask_row(False)*460)
+            (pack/"environment.pen").write_bytes(struct.pack("<4s4H",b"PEN2",2,1,2,0)+
+                struct.pack("<10HI",5,12,3,2,1,255,0,0,460,140,0xffffff)+
+                struct.pack("<10HI",6,12,3,2,1,255,0,360,460,45,0xffffff))
+            (pack/"cloud.pcl").write_bytes(struct.pack("<4s8H",b"PCL3",0,360,230,45,230,360,230,45)+bytes([255])*58*45*2)
             cmd("D 600","scene_time");cmd("SR weather 1")
             c.send("M prism.scene");check(c.receive(2,"theme_request")=="queued","pixel mask theme rejected")
-            wait(lambda d:d["ready"] and d["particles"]==24 and c.cloud_region(0x1234,True),"PCL2 day pixels")
+            wait(lambda d:d["ready"] and d["particles"]==24 and c.cloud_region(0x1234,True),"PCL3 day pixels")
             cmd("D 1300","scene_time")
-            wait(lambda d:d["period"]==1 and c.cloud_region(0x4321,False),"PCL2 night pixels")
-            check(stats()["peak"]<=3*1024*1024,"PCL2 memory budget")
+            wait(lambda d:d["period"]==1 and c.cloud_region(0x4321,False),"PCL3 night pixels")
+            check(stats()["peak"]<=3*1024*1024,"PCL3 memory budget")
             c.send("M flux");check(c.receive(2,"theme_request")=="queued","FLUX rejected")
             wait(lambda d:not d["worker"] and not d["ready"] and not d["live"] and not d["particles"],"pixel mask leaked")
             success=True
         finally:c.close(success)
-    print("PASS: PEN2 24-particle profiles, weather, day/night, behavior, QoS pause, bounded particles, PCL2 visible/blocked pixels and FLUX cleanup")
+    print("PASS: PEN2 24-particle profiles, weather, day/night, behavior, QoS pause, bounded particles, PCL3 visible/blocked pixels and FLUX cleanup")
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__);p.add_argument("--core",type=Path,required=True);p.add_argument("--firmware",type=Path,required=True);a=p.parse_args();run(a.core.resolve(),a.firmware.resolve())
+
